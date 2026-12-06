@@ -76,12 +76,16 @@ paths; transposed/strided views fall back to scalar paths.
 
 ## Runtime behaviour
 
-- Large problems are split across a per-caller-thread pool of workers. Matrix
-  multiplies switch to threads at 2^25 multiply-adds; elementwise ops at about
-  1.5M elements.
-- Hot kernels are compiled for x86-64-v3 (AVX2+FMA) and selected at load time;
-  a portable clone keeps the library usable elsewhere.
-- Override the caps or limits at build time, e.g.
+- Large problems run on a shared cross-platform thread pool (POSIX pthreads /
+  Windows native threads) using dynamic atomic chunking so heterogeneous P+E
+  cores stay balanced. The calling thread participates directly in execution.
+- Configure the thread count with `mat2SetNumThreads(n)` (`0` restores the
+  default), `mat2GetNumThreads()`, or the `MAT2_NUM_THREADS` environment
+  variable.
+- Hand-written SIMD microkernels are selected automatically: ARM64 NEON 8x12,
+  x86-64 AVX2+FMA 6x16 (compile-time or runtime dispatch), and a portable 4x8
+  fallback.
+- Override tuning constants at build time, e.g.
   `make CFLAGS='-O2 -Wall -Wextra -pthread -Imat/include -Ivendor/rng
   -DMAT2_MAX_THREADS=4'`.
 

@@ -57,7 +57,7 @@ int main(void) {
   rngMat2(&A, &rng);
   rngMat2(&B, &rng);
 
-  double best = UINT64_MAX;
+  double best = UINT32_MAX;
   for (int b = 0; b < BATCH; ++b) {
     double start_ms = now_ms();
     mulMat2(&C, &A, &B);

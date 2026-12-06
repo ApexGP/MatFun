@@ -1,7 +1,7 @@
 # MatFun
 
-A small, self-contained 2-D matrix library in C with optimized kernels for
-x86-64.
+A small, self-contained 2-D matrix library in C with hand-written SIMD
+microkernels for ARM64 (NEON) and x86-64 (AVX2+FMA).
 
 ## Features
 
@@ -9,24 +9,27 @@ x86-64.
   column strides. Contiguous, padded, sub-matrix, and zero-copy transposed
   views all share the same kernels.
 - **Optimized GEMM.** `mulMat2` and `gemmMat2` (`C = alpha*A*B + beta*D`) use
-  cache blocking, AVX2/FMA multi-versioning, a reusable thread pool, and
-  streaming packed B^T panels for transposed operands.
-- **Elementwise ops.** `addMat2`, `addMat2InPlace`, and `axpyMat2` with SIMD
-  fast paths.
-- **Small dependencies.** `lib/libmat.a` needs only libc and pthreads. The
-  SplitMix64 RNG in `vendor/rng` is separate.
+  BLIS-style cache blocking, hand-written SIMD microkernels (ARM64 NEON 8x12,
+  x86-64 AVX2+FMA 6x16, portable 4x8 fallback), fused epilogues, and a
+  cross-platform shared thread pool with dynamic chunking.
+- **Elementwise ops.** `addMat2`, `addMat2InPlace`, and `axpyMat2` with
+  hand-written NEON and AVX2 fast paths.
+- **Small dependencies.** `lib/libmat.a` needs only libc and platform threads
+  (POSIX pthreads or Windows Win32 threads). The SplitMix64 RNG in `vendor/rng`
+  is separate.
 
 ## Build
 
 ```sh
 make        # bin/main (built-in smoke benchmark)
 make lib    # lib/libmat.a
+make test   # build and run tests/ (bin/test_mat)
 make bench  # bin/bench_matmul, bin/bench_elementwise
 make run    # run bin/main
 make clean
 ```
 
-The library targets POSIX; link consumers with `-pthread`.
+The library supports POSIX (link with `-pthread`) and Windows native threads.
 
 ## Quick start
 
@@ -56,7 +59,8 @@ examples and design notes.
 mat/include/   public headers: utils.h (Mat2/views), mul.h, elementwise.h
 mat/src/       view helpers, GEMM kernels, elementwise kernels, thread pool
 vendor/rng/    SplitMix64 RNG (not part of libmat)
-benchmark/     standalone benchmark programs
+tests/         correctness and concurrency test suite (`make test`)
+benchmark/     standalone benchmark programs (`make bench`)
 docs/          usage examples and design notes
 main.c         small benchmark / smoke test
 ```
@@ -69,8 +73,8 @@ main.c         small benchmark / smoke test
 
 ## Notes
 
-- GCC `target_clones("arch=x86-64-v3")` picks AVX2+FMA at load time; a portable
-  clone is always present.
+- Hand-written NEON (ARM64) and AVX2+FMA (x86-64, selected at compile or
+  runtime) microkernels are used automatically, with a portable 4x8 fallback.
 - FMA, blocking, and multithreading can change the last bits of a result
   compared with a naive triple loop.
 - Formatting is enforced by `.clang-format`.

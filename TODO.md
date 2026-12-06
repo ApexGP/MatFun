@@ -36,6 +36,9 @@
 - [x] GEMM epilogue：`gemmMat2(C,A,B,α,D,β)`；D 为不同的行优先视图时把 `C=βD` 初始化并入行内核（无独立 pass），别名/跨步 D 或跨步 C 才用缩放 pass；`mulMat2` 契约写入 `mul.h`
 - [x] 线程池复用：`parallel.c` 改为每调用线程一个常驻线程池（TLS + 条件变量同步作业），多次调用只创建一次；并发调用各自独立、`pthread_create` 失败仍内联回退
 - [x] 超大 Bᵀ 流式分块：按 pack/scatter 上限流式打包列面板（覆盖 C 转置视图的 temp+scatter），不再整体转置或退化为点积；分配失败才退回 `mulMat2DotPacked`
+- [x] 手工 SIMD 微内核 + BLIS 5-loop 分块（`mul.c`/`elementwise.c`）：ARM64 NEON 8×12（24 累加器 + 4×4 NEON 打包转置）与 x86-64 AVX2+FMA 6×16（支持静态及运行时 `target("avx2,fma")` 分派）+ 便携 4×8 回退；`gemmMat2` 全面并入微内核 epilogue（含 `D==C`、转置 `D`/`C`），彻底消除 32 MB 临时缓冲与额外 pass；Apple M5 上 1024² 达 ~4.4 ms（~485 GFLOP/s，较原版 17–59 ms 提速 4–10x），2048² 从 ~390 ms（44 GFLOP/s）降至 ~43–74 ms（230–400 GFLOP/s），4096² `axpy` 达 1.64 ms（122.5 GB/s）
+- [x] 跨平台共享线程池（`parallel.c`）：POSIX（macOS QoS 提示 + Linux）与 Windows 原生（`SRWLOCK`/`CONDITION_VARIABLE`/`_beginthreadex`）抽象；全局共享单例池 + 调用线程直接参与计算 + 原子动态分块（适配 ARM 大小核异构消除尾延迟）+ `seq_cst` 短时自旋/条件变量双阶段唤醒 + `atexit` 清理 + `mat2SetNumThreads`/`mat2GetNumThreads`/`MAT2_NUM_THREADS` 可配置规模；并发调用者无锁抢占失败内联回退
+- [x] 测试套件正式入库：`tests/test_mat.c` + 独立 `make test` 目标（与 `make bench` 解耦），覆盖零维、奇异非对齐形状、全转置/padding、`D==C`/`D^T`/`C^T`、NaN 防护、动态切换线程数、6 线程并发重入，已通过 `-O2 -Wpedantic`、ASan+UBSan、TSan 及 `x86_64` 交叉编译与 `clang-format` 检查
 
 ### RNG
 - [x] 状态封装为 `Rng` 结构体（`rng_seed`/`rng_u`/`rng_f` 按引用传参），删除废弃 xorshift
@@ -53,14 +56,12 @@
 ## 待办
 
 ### 功能
-- [ ] 别名/跨步 D 的 epilogue 仍走缩放 pass，可进一步并入内核（当前额外 O(MN) 流量）
 - [ ] 新增 Mat3/MatN 时按维度独立分区或源文件（`mul.c` 已加入 Mat2 分区注释）
 
 ### 性能
-- [ ] 手工 SIMD 微内核（当前为编译器 AVX2 多版本，可进一步调优）
-- [ ] 线程池按调用线程常驻（每调用者约 16 线程），多线程调用者较多时可考虑共享池/可配置规模
+- [ ] 探索 Apple Silicon AMX / SME 或 ARMv8.2+ 点积/矩阵扩展（如需进一步突破 NEON 峰值）
+- [ ] 多并发外层调用者高竞争场景下，可将内联回退扩展为共享工作队列
 
 ### 工程
-- [ ] 跨平台：`pthread`/`sysconf`/`target_clones` 为 POSIX + GCC/x86 依赖，Windows 原生需条件编译
-- [ ] 极端几何（K 或 M 超过约 8.4M 元素的打包上限）时，单个 Bᵀ 面板/散写临时缓冲仍会随 K/M 增长，可按 K 方向再分块
-- 注：静态库使用者链接时需加 `-pthread`；主线程线程池为进程生命周期（退出由 OS 回收，非泄漏）
+- [ ] 在 Windows MSVC/MinGW 环境实机跑一次完整构建与测试（源码已实现 `_WIN32` 原生线程与对齐分配适配）
+- 注：POSIX 平台静态库使用者链接时需加 `-pthread`；全局共享线程池通过 `atexit` 释放
