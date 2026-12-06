@@ -1,0 +1,66 @@
+# TODO
+
+## 已完成
+
+### 构建 / 工具链
+- [x] Makefile 适配目录结构（根 `main.c` + `mat/src` + `vendor/rng`）
+- [x] 头文件统一裸名 + `-I` 路径解析
+- [x] `bear` 生成 `compile_commands.json`，修复 clangd 嵌套目录误报（`make cdb` 重新生成）
+- [x] `mat` 编译为静态库 `lib/libmat.a`（`make lib`），无 rng 依赖（现含 `mul.o`/`utils.o`/`elementwise.o`/`parallel.o`）
+
+### 正确性
+- [x] 修复 `mat/src/mul.c` 缺失 `<stddef.h>` 的编译错误
+- [x] 消除 `-Wsign-compare`；下标 `idx` 改用 `size_t` 防 32 位截断
+
+### 模块化
+- [x] 共享设施：`mat/src/internal.h`（`MAT2_SIMD` 多版本宏）、`mat/src/parallel.{c,h}`（通用 pthread 行切分，含内联回退）
+- [x] 逐元素算子族：`mat/include/elementwise.h` + `mat/src/elementwise.c`（`addMat2`/`addMat2InPlace`/`axpyMat2`，列连续 SIMD 快路径 + strided 路径，线程阈值 3×2¹⁹ 元素）
+- [x] `mul.c` 复用共享 SIMD/线程设施，不再各自维护线程代码
+
+### API / 数据布局
+- [x] `mulMat2`/`printMat2` 改为指针传参（输出 `Mat2 *`，输入 `const Mat2 *`）
+- [x] `Mat2` 双 stride（`row_stride`/`col_stride`）：支持 padding、子矩阵与零拷贝 `transposeMat2`
+- [x] 视图契约：`row_stride == 1` 或 `col_stride == 1`（库内视图均满足）
+
+### 性能
+- [x] `-O2` + i-k-j + `restrict` 行指针（512² 约 5.3x）
+- [x] 大矩阵分块：块 128、阈值 256（256² 约 +6%，1024² 约 +30%）
+- [x] 修复结构体传参导致的向量化丢失（1024² ~340 ms → ~107 ms）
+- [x] 内核命名规范化与专用内核分派（`mulMat2RowOrder`/`mulMat2Blocked`/`mulMat2DotPacked` 兜底）
+- [x] B^T 面板打包（16×16 分块转置，约 2 MB 缓冲上限）：1024² 下 `A*B^T` 524→106 ms、`A^T*B` 4158→119 ms、`A^T*B^T` 2527→106 ms
+- [x] 可读性重构：维度用 `M/N/K`、行区间 `m0/m1`、循环 `i/j/k`；跨距保持展开（`c_row_stride`/`a_col_stride`/`b_col_stride`）
+- [x] 转置输出视图：B^T 全量分块转置（≤32 MB）后，C 非列连续时走「行优先临时面板 + 单次散写」（`mulMat2StridedOutput`，OOM 时退回逐元素标量）；1024² 下 B^T→C^T 465→21 ms、A*B→C^T 4457→19 ms
+- [x] SIMD：`target_clones("arch=x86-64-v3","default")` 单克隆（AVX2+FMA，运行时选择），单线程 1024² 约 114→88 ms；FMA 使结果与无 FMA 参考有 ≤4e-5 舍入差
+- [x] 多线程：pthread 按行切分（阈值 2²⁵ 次乘加，最多 16 线程），1024² 约 12–15 ms、2048² 约 113 ms
+- [x] elementwise：列连续 SIMD 快路径 + strided 路径；线程阈值 3×2¹⁹ 元素（1024²/1152² 内联，1280²+ 多线程），4096² `add` 约 5.0 ms
+- [x] GEMM epilogue：`gemmMat2(C,A,B,α,D,β)`；D 为不同的行优先视图时把 `C=βD` 初始化并入行内核（无独立 pass），别名/跨步 D 或跨步 C 才用缩放 pass；`mulMat2` 契约写入 `mul.h`
+- [x] 线程池复用：`parallel.c` 改为每调用线程一个常驻线程池（TLS + 条件变量同步作业），多次调用只创建一次；并发调用各自独立、`pthread_create` 失败仍内联回退
+- [x] 超大 Bᵀ 流式分块：按 pack/scatter 上限流式打包列面板（覆盖 C 转置视图的 temp+scatter），不再整体转置或退化为点积；分配失败才退回 `mulMat2DotPacked`
+
+### RNG
+- [x] 状态封装为 `Rng` 结构体（`rng_seed`/`rng_u`/`rng_f` 按引用传参），删除废弃 xorshift
+- [x] `rng_f` 取高 24 位乘 2⁻²⁴，输出 [0,1) 且精确可表示
+
+### 测试
+- [x] `main.c` 已知值/黄金值断言版本（后被基准版取代）
+- [x] `main.c` 基准：`CLOCK_MONOTONIC` 计时，取 `BATCH` 次最优单次耗时（ms）
+- [x] stride/转置测试：小/大矩阵、`A*B^T`、`A^T*B`、`A^T*B^T`、转置输出视图，`maxdiff=0`、padding 完好
+- [x] 线程化正确性：384³ 普通 / `A*B^T`（超过线程阈值）、`A*B^T` 写转置输出视图
+- [x] 独立验证通过：ASan/TSan（克隆关闭绕过 IFUNC 限制）、malloc 失败回退、超大面板拆分、零维边界、转置 C 边界、25 次线程结果按位一致
+- [x] elementwise 测试：连续/padding、转置 C、转置 A、原地加、axpy（FMA 容差）、1536² 多线程，全部通过
+- [x] gemm/流式/线程池测试：α/β 组合、D==C、D^T、C^T、超大 Bᵀ（36 MB）流式、池复用计数、并发重入，全部通过
+
+## 待办
+
+### 功能
+- [ ] 别名/跨步 D 的 epilogue 仍走缩放 pass，可进一步并入内核（当前额外 O(MN) 流量）
+- [ ] 新增 Mat3/MatN 时按维度独立分区或源文件（`mul.c` 已加入 Mat2 分区注释）
+
+### 性能
+- [ ] 手工 SIMD 微内核（当前为编译器 AVX2 多版本，可进一步调优）
+- [ ] 线程池按调用线程常驻（每调用者约 16 线程），多线程调用者较多时可考虑共享池/可配置规模
+
+### 工程
+- [ ] 跨平台：`pthread`/`sysconf`/`target_clones` 为 POSIX + GCC/x86 依赖，Windows 原生需条件编译
+- [ ] 极端几何（K 或 M 超过约 8.4M 元素的打包上限）时，单个 Bᵀ 面板/散写临时缓冲仍会随 K/M 增长，可按 K 方向再分块
+- 注：静态库使用者链接时需加 `-pthread`；主线程线程池为进程生命周期（退出由 OS 回收，非泄漏）

@@ -4,9 +4,9 @@ BIN = bin
 LIBDIR = lib
 LIB = $(LIBDIR)/libmat.a
 
-CFLAGS = -O2 -Wall -Wextra -Imat/include -Ivendor/rng
+CFLAGS = -O2 -Wall -Wextra -pthread -Imat/include -Ivendor/rng
 LDFLAGS =
-LDLIBS =
+LDLIBS = -pthread
 ARFLAGS = rcs
 
 EXE = $(BIN)/$(NAME)
