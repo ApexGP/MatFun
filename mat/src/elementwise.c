@@ -130,8 +130,9 @@ void addMat2InPlace(Mat2 *A, const Mat2 *B) {
 
 MAT2_SIMD
 static void axpyRowsContiguous(float *restrict y, const float *restrict x,
-                               float alpha, uint32_t N, uint32_t m0, uint32_t m1,
-                               uint32_t y_row_stride, uint32_t x_row_stride) {
+                               float alpha, uint32_t N, uint32_t m0,
+                               uint32_t m1, uint32_t y_row_stride,
+                               uint32_t x_row_stride) {
   for (uint32_t i = m0; i < m1; ++i) {
     float *restrict y_row = y + (size_t)i * y_row_stride;
     const float *x_row = x + (size_t)i * x_row_stride;

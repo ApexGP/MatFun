@@ -3,7 +3,7 @@
 
 // Multi-version the hot kernels: an x86-64-v3 (AVX2+FMA) clone is selected at
 // load time when the CPU supports it, otherwise the portable default is used.
-#if defined(__GNUC__) && !defined(__clang__) &&                                 \
+#if defined(__GNUC__) && !defined(__clang__) &&                                \
     (defined(__x86_64__) || defined(__i386__))
 #define MAT2_SIMD __attribute__((target_clones("arch=x86-64-v3", "default")))
 #else

@@ -8,7 +8,8 @@
 typedef struct {
   uint32_t rows, cols;
   uint32_t row_stride; // row stride in elements
-  uint32_t col_stride; // column stride in elements; 1 for a contiguous row-major matrix
+  uint32_t col_stride; // column stride in elements; 1 for a contiguous
+                       // row-major matrix
   float *data;
 } Mat2;
 

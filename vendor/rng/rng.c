@@ -9,7 +9,9 @@ static uint64_t mix64(uint64_t z) {
   return z ^ (z >> 31);
 }
 
-void rng_seed(Rng *rng, uint64_t seed) { rng->state = seed; }
+void rng_seed(Rng *rng, uint64_t seed) {
+  rng->state = seed;
+}
 
 uint64_t rng_u(Rng *rng) {
   // 0x9E3779B97F4A7C15 is the 64-bit golden-ratio constant; an odd increment
