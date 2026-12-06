@@ -9,18 +9,22 @@ owned by the caller; the library only provides views and operations.
 ## Modules
 
 ```
-mat/include/utils.h        Mat2, printMat2, transposeMat2, mat2SetNumThreads
-mat/include/mul.h          mulMat2, gemmMat2 (documented contract)
-mat/include/elementwise.h  addMat2, addMat2InPlace, axpyMat2
-mat/src/mul.c              BLIS GEMM packing, SIMD microkernels, fused epilogue
-mat/src/elementwise.c      NEON/AVX2/scalar elementwise kernels
-mat/src/parallel.c         cross-platform shared thread pool (dynamic chunking)
-mat/src/internal.h         architecture detection, runtime AVX2 probe, aligned alloc
-mat/src/utils.c            view helpers
+mat/include/utils.h             Mat2, printMat2, transposeMat2, mat2SetNumThreads
+mat/include/mul.h               mulMat2, gemmMat2 (documented contract)
+mat/include/elementwise.h       addMat2, addMat2InPlace, axpyMat2
+mat/src/internal.h              architecture detection, runtime AVX2 probe, aligned alloc
+mat/src/runtime/platform.h      POSIX / Windows thread, lock, condvar, atomic helpers
+mat/src/runtime/parallel.{h,c}  shared thread pool with dynamic atomic chunking
+mat/src/kernels/gemm_kernel.h   shared GEMM microkernel & packing dispatch interface
+mat/src/kernels/gemm_{neon,avx2,scalar}.c  ISA-specific microkernels & packing
+mat/src/kernels/ew_kernel.h     shared 1D contiguous elementwise SIMD interface
+mat/src/kernels/ew_{neon,avx2,scalar}.c    ISA-specific 1D elementwise kernels
+mat/src/mat2/{utils,mul,elementwise}.c     Mat2 drivers (future Mat3/MatN live beside mat2/)
 ```
 
-`internal.h` and `parallel.h` are private to `mat/src`; public headers never
-include them.
+`mat/src/` headers are private to the library; public headers in `mat/include/`
+never include them. `runtime/` and `kernels/` are dimension-agnostic so future
+`mat3/` or `matn/` modules reuse them without duplicating ISA or threading code.
 
 ## Views and strides
 
@@ -40,23 +44,24 @@ mulMat2 / gemmMat2
   |
   +-- alpha == 0 or K == 0 ...... standalone clearMat2 / scaleMat2
   |
-  +-- for jc in [0, N) step NC (384)
-        for pc in [0, K) step KC (256)
+  +-- for jc in [0, N) step nc_block (adaptive up to 4 MB packB cap)
+        for pc in [0, K) step KC (384)
           1. packB (parallel): pack B[pc..pc+kc, jc..jc+nc] into contiguous
              NR-wide panels (4x4 NEON transpose for B^T)
           2. parallel over M (dynamic atomic chunks aligned to 2*MR):
              for each MR strip:
-               packA into stack-local MR x KC buffer (<= 8 KB, L1D-resident,
+               packA into stack-local MR x KC buffer (<= 12 KB, L1D-resident,
                alpha folded in, 4x4 NEON transpose for row-major A)
                for each NR panel in packB:
                  run SIMD microkernel + fused epilogue into C
 ```
 
-Because both `A` and `B` are packed into small contiguous panels, row-major,
-padded, sub-matrix, and transposed (`A^T`, `B^T`, `C^T`, `D^T`) views all go
-through the exact same high-throughput microkernel with bounded scratch memory
-(384 KB for `packB`, <= 8 KB stack for `packA`; OOM gracefully shrinks block
-sizes into a stack `packB` fallback).
+Because both `A` and `B` are packed into contiguous panels, row-major, padded,
+sub-matrix, and transposed (`A^T`, `B^T`, `C^T`, `D^T`) views all go through the
+same high-throughput microkernel. Adaptive `nc_block` fits matrices up to
+`N ~ 2700` in a single `jc` pass (packing `A` only once and cutting outer
+barriers) while bounding `packB` scratch to 4 MB (<= 12 KB stack for `packA`;
+OOM shrinks block sizes into a stack `packB` fallback).
 
 ## Epilogue fusion
 
@@ -112,8 +117,8 @@ ranges on a single shared thread pool:
 
 | Constant | Default | Meaning |
 |---|---|---|
-| `MATMUL_KC` | 256 | K blocking depth |
-| `MATMUL_NC` | 384 | N macro-panel width (`packB` = 384 KB) |
+| `MATMUL_KC` | 384 | K blocking depth (`packA` <= 12 KB on stack) |
+| `MATMUL_PACKB_MAX_BYTES` | 4 MB | adaptive `packB` cap (`nc_block` up to ~2724 cols) |
 | `MATMUL_THREAD_MIN_WORK` | 2^19 | multiply-adds per panel before threading |
 | `MATMUL_PACKB_THREAD_MIN_WORK` | 2^16 | elements before parallelizing `packB` |
 | `MATMUL_EPILOGUE_THREAD_MIN_WORK` | 2^19 | elements before threading standalone epilogue |
@@ -123,16 +128,15 @@ ranges on a single shared thread pool:
 
 ## Performance snapshot
 
-Measured on Apple M5 (10 cores: 4P + 6E, macOS arm64, Apple clang `-O2`):
+Measured on Apple M5 (10 cores: 4P + 6E, macOS arm64, Apple clang `-O3`):
 
-| Case | Before | After |
+| Case | Before (`-O2`) | After (`-O3` + NEON + pool) |
 |---|---|---|
-| `mulMat2` 1024^2 (`A*B`) | ~17.9 ms (120 GFLOP/s) | ~4.4 ms (~485 GFLOP/s) |
-| `mulMat2` 1024^2 (`A*B^T`) | ~25.4 ms (85 GFLOP/s) | ~4.3 ms (~498 GFLOP/s) |
-| `mulMat2` 1024^2 (`A^T*B`) | ~46.0 ms (47 GFLOP/s) | ~4.5 ms (~476 GFLOP/s) |
-| `gemmMat2` 1024^2 fused | ~59.5 ms (36 GFLOP/s) | ~5.7 ms (~380 GFLOP/s) |
-| `mulMat2` 2048^2 (`A*B`) | ~390 ms (44 GFLOP/s) | ~43–74 ms (~230–400 GFLOP/s) |
-| `axpyMat2` 4096^2 | ~2.2 ms (90 GB/s) | ~1.64 ms (~122.5 GB/s) |
+| `mulMat2` 1024^2 (`main`, `A*B`) | ~17.9 ms (120 GFLOP/s) | ~3.45 ms (~622 GFLOP/s) |
+| `mulMat2` 1024^2 (`A^T*B^T`) | ~43.1 ms (50 GFLOP/s) | ~4.16 ms (~517 GFLOP/s) |
+| `gemmMat2` 1024^2 fused | ~59.5 ms (36 GFLOP/s) | ~4.18 ms (~514 GFLOP/s) |
+| `mulMat2` 1536x1152x1344 (10T) | — | ~6.77 ms (~702 GFLOP/s) |
+| `axpyMat2` 4096^2 | ~2.2 ms (90 GB/s) | ~1.76 ms (~114 GB/s) |
 
 ## Limitations
 

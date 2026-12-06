@@ -1,4 +1,5 @@
-#include "parallel.h"
+#include "runtime/parallel.h"
+#include "runtime/platform.h"
 #include "utils.h"
 #include <stddef.h>
 #include <stdlib.h>
@@ -7,236 +8,15 @@
 #define MAT2_MAX_THREADS 16
 #endif
 
-// Short spin before sleeping on the condvar keeps back-to-back calls (e.g.
-// multi-panel GEMM or iterative workloads) in user space with sub-microsecond
-// wakeup latency while dropping to 0% CPU when idle.
+// Short spin before sleeping on the condvar keeps back-to-back calls in user
+// space with sub-microsecond wakeup latency while dropping to 0% CPU when idle.
 #ifndef MAT2_POOL_SPIN_ITERS
 #define MAT2_POOL_SPIN_ITERS 4096
 #endif
 
-// ========================= platform abstractions ============================
-
-#if defined(_WIN32)
-#define WIN32_LEAN_AND_MEAN
-#include <process.h>
-#include <windows.h>
-
-typedef HANDLE mat2_thread_t;
-typedef SRWLOCK mat2_mutex_t;
-typedef CONDITION_VARIABLE mat2_cond_t;
-
-static void mat2_mutex_init(mat2_mutex_t *m) {
-  InitializeSRWLock(m);
-}
-static void mat2_mutex_destroy(mat2_mutex_t *m) {
-  (void)m;
-}
-static void mat2_mutex_lock(mat2_mutex_t *m) {
-  AcquireSRWLockExclusive(m);
-}
-static void mat2_mutex_unlock(mat2_mutex_t *m) {
-  ReleaseSRWLockExclusive(m);
-}
-static void mat2_cond_init(mat2_cond_t *c) {
-  InitializeConditionVariable(c);
-}
-static void mat2_cond_destroy(mat2_cond_t *c) {
-  (void)c;
-}
-static void mat2_cond_wait(mat2_cond_t *c, mat2_mutex_t *m) {
-  SleepConditionVariableSRW(c, m, INFINITE, 0);
-}
-static void mat2_cond_signal(mat2_cond_t *c) {
-  WakeConditionVariable(c);
-}
-static void mat2_cond_broadcast(mat2_cond_t *c) {
-  WakeAllConditionVariable(c);
-}
-
-static uint32_t mat2_detect_cores(void) {
-  SYSTEM_INFO info;
-  GetSystemInfo(&info);
-  return info.dwNumberOfProcessors > 0 ? (uint32_t)info.dwNumberOfProcessors
-                                       : 1u;
-}
-
-typedef unsigned(__stdcall *mat2_thread_fn)(void *);
-#define MAT2_THREAD_RET unsigned __stdcall
-#define MAT2_THREAD_RETURN return 0
-
-static int mat2_thread_create(mat2_thread_t *t, mat2_thread_fn fn, void *arg) {
-  uintptr_t h = _beginthreadex(NULL, 0, fn, arg, 0, NULL);
-  if (h == 0)
-    return -1;
-  *t = (HANDLE)h;
-  return 0;
-}
-
-static void mat2_thread_join(mat2_thread_t t) {
-  WaitForSingleObject(t, INFINITE);
-  CloseHandle(t);
-}
-
-static SRWLOCK g_global_lock = SRWLOCK_INIT;
-static void mat2_global_lock(void) {
-  AcquireSRWLockExclusive(&g_global_lock);
-}
-static void mat2_global_unlock(void) {
-  ReleaseSRWLockExclusive(&g_global_lock);
-}
-
-#else // POSIX (macOS, Linux, BSD)
-
-#include <pthread.h>
-#include <unistd.h>
-#if defined(__APPLE__)
-#include <sys/qos.h>
-#endif
-
-typedef pthread_t mat2_thread_t;
-typedef pthread_mutex_t mat2_mutex_t;
-typedef pthread_cond_t mat2_cond_t;
-
-static void mat2_mutex_init(mat2_mutex_t *m) {
-  pthread_mutex_init(m, NULL);
-}
-static void mat2_mutex_destroy(mat2_mutex_t *m) {
-  pthread_mutex_destroy(m);
-}
-static void mat2_mutex_lock(mat2_mutex_t *m) {
-  pthread_mutex_lock(m);
-}
-static void mat2_mutex_unlock(mat2_mutex_t *m) {
-  pthread_mutex_unlock(m);
-}
-static void mat2_cond_init(mat2_cond_t *c) {
-  pthread_cond_init(c, NULL);
-}
-static void mat2_cond_destroy(mat2_cond_t *c) {
-  pthread_cond_destroy(c);
-}
-static void mat2_cond_wait(mat2_cond_t *c, mat2_mutex_t *m) {
-  pthread_cond_wait(c, m);
-}
-static void mat2_cond_signal(mat2_cond_t *c) {
-  pthread_cond_signal(c);
-}
-static void mat2_cond_broadcast(mat2_cond_t *c) {
-  pthread_cond_broadcast(c);
-}
-
-static uint32_t mat2_detect_cores(void) {
-  long n = sysconf(_SC_NPROCESSORS_ONLN);
-  return n > 0 ? (uint32_t)n : 1u;
-}
-
-typedef void *(*mat2_thread_fn)(void *);
-#define MAT2_THREAD_RET void *
-#define MAT2_THREAD_RETURN return NULL
-
-static int mat2_thread_create(mat2_thread_t *t, mat2_thread_fn fn, void *arg) {
-  return pthread_create(t, NULL, fn, arg);
-}
-
-static void mat2_thread_join(mat2_thread_t t) {
-  pthread_join(t, NULL);
-}
-
-static pthread_mutex_t g_global_lock = PTHREAD_MUTEX_INITIALIZER;
-static void mat2_global_lock(void) {
-  pthread_mutex_lock(&g_global_lock);
-}
-static void mat2_global_unlock(void) {
-  pthread_mutex_unlock(&g_global_lock);
-}
-#endif
-
-// ============================ atomic helpers ================================
-
-#if defined(_MSC_VER)
-#include <intrin.h>
-
-typedef volatile long mat2_atomic_u32;
-
-static inline uint32_t mat2_load_sc(mat2_atomic_u32 *p) {
-  return (uint32_t)_InterlockedOr(p, 0);
-}
-static inline uint32_t mat2_load_acq(mat2_atomic_u32 *p) {
-  return (uint32_t)_InterlockedOr(p, 0);
-}
-static inline void mat2_store_sc(mat2_atomic_u32 *p, uint32_t v) {
-  _InterlockedExchange(p, (long)v);
-}
-static inline void mat2_store_rel(mat2_atomic_u32 *p, uint32_t v) {
-  _InterlockedExchange(p, (long)v);
-}
-static inline uint32_t mat2_fetch_add_rlx(mat2_atomic_u32 *p, uint32_t v) {
-  return (uint32_t)_InterlockedExchangeAdd(p, (long)v);
-}
-static inline uint32_t mat2_fetch_add_sc(mat2_atomic_u32 *p, uint32_t v) {
-  return (uint32_t)_InterlockedExchangeAdd(p, (long)v);
-}
-static inline uint32_t mat2_exchange_sc(mat2_atomic_u32 *p, uint32_t v) {
-  return (uint32_t)_InterlockedExchange(p, (long)v);
-}
-static inline void mat2_cpu_pause(void) {
-#if defined(_M_ARM64)
-  __yield();
-#elif defined(_M_IX86) || defined(_M_X64)
-  _mm_pause();
-#endif
-}
-
-#else // GCC / Clang
-
-typedef uint32_t mat2_atomic_u32;
-
-static inline uint32_t mat2_load_sc(mat2_atomic_u32 *p) {
-  return __atomic_load_n(p, __ATOMIC_SEQ_CST);
-}
-static inline uint32_t mat2_load_acq(mat2_atomic_u32 *p) {
-  return __atomic_load_n(p, __ATOMIC_ACQUIRE);
-}
-static inline void mat2_store_sc(mat2_atomic_u32 *p, uint32_t v) {
-  __atomic_store_n(p, v, __ATOMIC_SEQ_CST);
-}
-static inline void mat2_store_rel(mat2_atomic_u32 *p, uint32_t v) {
-  __atomic_store_n(p, v, __ATOMIC_RELEASE);
-}
-static inline uint32_t mat2_fetch_add_rlx(mat2_atomic_u32 *p, uint32_t v) {
-  return __atomic_fetch_add(p, v, __ATOMIC_RELAXED);
-}
-static inline uint32_t mat2_fetch_add_sc(mat2_atomic_u32 *p, uint32_t v) {
-  return __atomic_fetch_add(p, v, __ATOMIC_SEQ_CST);
-}
-static inline uint32_t mat2_exchange_sc(mat2_atomic_u32 *p, uint32_t v) {
-  return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
-}
-static inline void mat2_cpu_pause(void) {
-#if defined(__aarch64__) || defined(__arm__)
-  __asm__ __volatile__("yield" ::: "memory");
-#elif defined(__x86_64__) || defined(__i386__)
-  __builtin_ia32_pause();
-#endif
-}
-#endif
-
-// ========================== shared thread pool ==============================
-//
-// Design:
-// - Single shared pool with (total_threads - 1) persistent workers; the
-//   calling thread always participates as worker 0, eliminating one thread and
-//   one wakeup round-trip.
-// - Dynamic atomic chunking: workers and the caller pull fixed-aligned row
-//   chunks via `next_chunk`. Fast P-cores naturally take more work than slower
-//   E-cores, eliminating heterogeneous straggler tails.
-// - Concurrent callers: `g_pool_busy` claims the pool without blocking; a
-//   second concurrent caller runs inline instead of oversubscribing the CPU
-//   or spawning an extra pool.
-// - Seq-cst handshakes on `generation`/`sleeping_workers` and
-//   `done_workers`/`caller_waiting` prevent Store-Load lost wakeups on weakly
-//   ordered architectures (ARM64).
-
+// Shared thread pool with (total_threads - 1) background workers; the calling
+// thread participates directly. Seq-cst handshakes on generation/sleeping and
+// done_workers/caller_waiting prevent Store-Load lost wakeups on ARM64.
 typedef struct Mat2Pool Mat2Pool;
 
 typedef struct {
@@ -245,14 +25,12 @@ typedef struct {
 } Mat2Worker;
 
 struct Mat2Pool {
-  // Job metadata (written before publishing `generation`, read-only during job)
   Mat2RowFn fn;
   void *context;
   uint32_t M;
   uint32_t chunk_size;
   uint32_t num_chunks;
 
-  // Cache-line isolated hot atomics to prevent false sharing
   char pad0[64];
   mat2_atomic_u32 next_chunk;
   char pad1[64];
@@ -269,11 +47,12 @@ struct Mat2Pool {
   mat2_cond_t work_ready;
   mat2_cond_t job_done;
 
-  uint32_t worker_count; // actual spawned background workers
+  uint32_t worker_count;
   mat2_thread_t thread_ids[MAT2_MAX_THREADS];
   Mat2Worker workers[MAT2_MAX_THREADS];
 };
 
+static mat2_mutex_t g_global_lock = MAT2_STATIC_MUTEX_INIT;
 static Mat2Pool *g_pool = NULL;
 static mat2_atomic_u32 g_pool_initialized = 0;
 static int g_atexit_registered = 0;
@@ -300,11 +79,7 @@ static void pool_execute_chunks(Mat2Pool *pool) {
 }
 
 static MAT2_THREAD_RET pool_worker_main(void *arg) {
-#if defined(__APPLE__)
-  // Hint the macOS scheduler that workers perform foreground compute so they
-  // are eligible for performance cores rather than throttled background queues.
-  pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
-#endif
+  mat2_worker_qos_hint();
 
   Mat2Worker *worker = (Mat2Worker *)arg;
   Mat2Pool *pool = worker->pool;
@@ -369,11 +144,11 @@ static void pool_destroy(Mat2Pool *pool) {
 static void pool_atexit_cleanup(void) {
   if (mat2_load_sc(&g_pool_busy) != 0)
     return;
-  mat2_global_lock();
+  mat2_mutex_lock(&g_global_lock);
   Mat2Pool *pool = g_pool;
   g_pool = NULL;
   mat2_store_rel(&g_pool_initialized, 0);
-  mat2_global_unlock();
+  mat2_mutex_unlock(&g_global_lock);
   pool_destroy(pool);
 }
 
@@ -433,7 +208,7 @@ static Mat2Pool *pool_get_or_init(void) {
   if (mat2_load_acq(&g_pool_initialized) != 0)
     return g_pool;
 
-  mat2_global_lock();
+  mat2_mutex_lock(&g_global_lock);
   if (mat2_load_acq(&g_pool_initialized) == 0) {
     uint32_t total_threads = resolve_target_threads();
     g_pool = pool_create(total_threads);
@@ -444,7 +219,7 @@ static Mat2Pool *pool_get_or_init(void) {
     mat2_store_rel(&g_pool_initialized, 1);
   }
   Mat2Pool *pool = g_pool;
-  mat2_global_unlock();
+  mat2_mutex_unlock(&g_global_lock);
   return pool;
 }
 
@@ -456,7 +231,6 @@ static void pool_run_chunked(Mat2Pool *pool, Mat2RowFn fn, void *context,
   uint32_t total_threads = pool->worker_count + 1;
   uint32_t target_chunks = total_threads * 4u;
   uint32_t chunk_size = (M + target_chunks - 1u) / target_chunks;
-  // Round chunk_size up to a multiple of min_chunk so microkernels stay full.
   chunk_size = ((chunk_size + min_chunk - 1u) / min_chunk) * min_chunk;
   if (chunk_size == 0)
     chunk_size = min_chunk;
@@ -476,7 +250,6 @@ static void pool_run_chunked(Mat2Pool *pool, Mat2RowFn fn, void *context,
   mat2_store_rel(&pool->done_workers, 0);
   mat2_store_rel(&pool->caller_waiting, 0);
 
-  // Publish the new job with seq-cst before checking `sleeping_workers`.
   uint32_t next_gen = mat2_load_acq(&pool->generation) + 1u;
   mat2_store_sc(&pool->generation, next_gen);
 
@@ -486,10 +259,8 @@ static void pool_run_chunked(Mat2Pool *pool, Mat2RowFn fn, void *context,
     mat2_mutex_unlock(&pool->mutex);
   }
 
-  // Calling thread participates directly alongside workers.
   pool_execute_chunks(pool);
 
-  // Wait for all workers to finish their last chunk.
   if (mat2_load_acq(&pool->done_workers) < pool->worker_count) {
     for (int spin = 0; spin < MAT2_POOL_SPIN_ITERS; ++spin) {
       if (mat2_load_acq(&pool->done_workers) >= pool->worker_count)
@@ -505,22 +276,20 @@ static void pool_run_chunked(Mat2Pool *pool, Mat2RowFn fn, void *context,
   }
 }
 
-// ============================== public/internal API =========================
-
 void mat2SetNumThreads(uint32_t num_threads) {
-  mat2_global_lock();
+  mat2_mutex_lock(&g_global_lock);
   g_configured_threads = num_threads;
   Mat2Pool *old = g_pool;
   g_pool = NULL;
   mat2_store_rel(&g_pool_initialized, 0);
-  mat2_global_unlock();
+  mat2_mutex_unlock(&g_global_lock);
   pool_destroy(old);
 }
 
 uint32_t mat2GetNumThreads(void) {
-  mat2_global_lock();
+  mat2_mutex_lock(&g_global_lock);
   uint32_t n = resolve_target_threads();
-  mat2_global_unlock();
+  mat2_mutex_unlock(&g_global_lock);
   return n;
 }
 
@@ -537,8 +306,6 @@ void mat2ParallelRowsChunked(uint32_t M, uint32_t min_chunk, uint64_t work,
     return;
   }
 
-  // Claim the shared pool without blocking; concurrent callers fall back to
-  // running inline so we never deadlock or oversubscribe the CPU.
   if (mat2_exchange_sc(&g_pool_busy, 1) != 0) {
     fn(context, 0, M);
     return;

@@ -38,7 +38,9 @@
 - [x] 超大 Bᵀ 流式分块：按 pack/scatter 上限流式打包列面板（覆盖 C 转置视图的 temp+scatter），不再整体转置或退化为点积；分配失败才退回 `mulMat2DotPacked`
 - [x] 手工 SIMD 微内核 + BLIS 5-loop 分块（`mul.c`/`elementwise.c`）：ARM64 NEON 8×12（24 累加器 + 4×4 NEON 打包转置）与 x86-64 AVX2+FMA 6×16（支持静态及运行时 `target("avx2,fma")` 分派）+ 便携 4×8 回退；`gemmMat2` 全面并入微内核 epilogue（含 `D==C`、转置 `D`/`C`），彻底消除 32 MB 临时缓冲与额外 pass；Apple M5 上 1024² 达 ~4.4 ms（~485 GFLOP/s，较原版 17–59 ms 提速 4–10x），2048² 从 ~390 ms（44 GFLOP/s）降至 ~43–74 ms（230–400 GFLOP/s），4096² `axpy` 达 1.64 ms（122.5 GB/s）
 - [x] 跨平台共享线程池（`parallel.c`）：POSIX（macOS QoS 提示 + Linux）与 Windows 原生（`SRWLOCK`/`CONDITION_VARIABLE`/`_beginthreadex`）抽象；全局共享单例池 + 调用线程直接参与计算 + 原子动态分块（适配 ARM 大小核异构消除尾延迟）+ `seq_cst` 短时自旋/条件变量双阶段唤醒 + `atexit` 清理 + `mat2SetNumThreads`/`mat2GetNumThreads`/`MAT2_NUM_THREADS` 可配置规模；并发调用者无锁抢占失败内联回退
-- [x] 测试套件正式入库：`tests/test_mat.c` + 独立 `make test` 目标（与 `make bench` 解耦），覆盖零维、奇异非对齐形状、全转置/padding、`D==C`/`D^T`/`C^T`、NaN 防护、动态切换线程数、6 线程并发重入，已通过 `-O2 -Wpedantic`、ASan+UBSan、TSan 及 `x86_64` 交叉编译与 `clang-format` 检查
+- [x] 目录分层重构（防单文件膨胀，面向 Mat3/MatN 扩展）：拆分 `mat/src/runtime/`（`platform.h` + `parallel.{h,c}`）、`mat/src/kernels/`（可复用 `gemm_{neon,avx2,scalar}.c` 与 1D `ew_{neon,avx2,scalar}.c`）、`mat/src/mat2/`（`utils.c`/`mul.c`/`elementwise.c`）
+- [x] GEMM 二次调优：Makefile 升级 `-O3`、`KC=384` + 自适应 `NC`（`packB` 上限 4 MB，常规矩阵单次 `jc` 覆盖且 `A` 仅打包一次，外层 barrier 大减）+ NEON 4 步展开软件预取；Apple M5 上 `1024²` 达 **3.45 ms (~622 GFLOP/s)**、`1536×1152×1344` 达 **6.77 ms (~702 GFLOP/s)**，反超 `Avafly/optimize-gemm`（+14.9% best / +24.6% avg）
+- [x] 测试套件正式入库：`tests/test_mat.c` + 独立 `make test` 目标（与 `make bench` 解耦），覆盖零维、奇异非对齐形状、全转置/padding、`D==C`/`D^T`/`C^T`、NaN 防护、动态切换线程数、6 线程并发重入，已通过 `-O3`/`-Wpedantic`、ASan+UBSan、TSan 及 `x86_64` 交叉编译与 `clang-format` 检查
 
 ### RNG
 - [x] 状态封装为 `Rng` 结构体（`rng_seed`/`rng_u`/`rng_f` 按引用传参），删除废弃 xorshift
@@ -56,7 +58,7 @@
 ## 待办
 
 ### 功能
-- [ ] 新增 Mat3/MatN 时按维度独立分区或源文件（`mul.c` 已加入 Mat2 分区注释）
+- [ ] 新增 Mat3/MatN 时直接新建 `mat/src/mat3/`（或 `matn/`）目录，零重复复用 `runtime/` 与 `kernels/`
 
 ### 性能
 - [ ] 探索 Apple Silicon AMX / SME 或 ARMv8.2+ 点积/矩阵扩展（如需进一步突破 NEON 峰值）

@@ -56,13 +56,15 @@ examples and design notes.
 ## Layout
 
 ```
-mat/include/   public headers: utils.h (Mat2/views), mul.h, elementwise.h
-mat/src/       view helpers, GEMM kernels, elementwise kernels, thread pool
-vendor/rng/    SplitMix64 RNG (not part of libmat)
-tests/         correctness and concurrency test suite (`make test`)
-benchmark/     standalone benchmark programs (`make bench`)
-docs/          usage examples and design notes
-main.c         small benchmark / smoke test
+mat/include/          public headers: utils.h, mul.h, elementwise.h
+mat/src/runtime/      cross-platform OS primitives & shared thread pool
+mat/src/kernels/      reusable GEMM & 1D elementwise SIMD kernels (NEON/AVX2/scalar)
+mat/src/mat2/         Mat2 view helpers, GEMM driver, elementwise driver
+vendor/rng/           SplitMix64 RNG (not part of libmat)
+tests/                correctness and concurrency test suite (`make test`)
+benchmark/            standalone benchmark programs (`make bench`)
+docs/                 usage examples and design notes
+main.c                small benchmark / smoke test
 ```
 
 ## Documentation

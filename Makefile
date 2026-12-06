@@ -4,7 +4,7 @@ BIN = bin
 LIBDIR = lib
 LIB = $(LIBDIR)/libmat.a
 
-CFLAGS = -O2 -Wall -Wextra -pthread -Imat/include -Ivendor/rng
+CFLAGS = -O3 -Wall -Wextra -pthread -Imat/include -Imat/src -Ivendor/rng
 LDFLAGS =
 LDLIBS = -pthread
 ARFLAGS = rcs
@@ -12,7 +12,7 @@ ARFLAGS = rcs
 EXE = $(BIN)/$(NAME)
 
 APP_SRCS = main.c
-LIB_SRCS = $(wildcard mat/src/*.c)
+LIB_SRCS = $(wildcard mat/src/*.c mat/src/*/*.c)
 VENDOR_SRCS = $(wildcard vendor/rng/*.c)
 BENCH_SRCS = $(wildcard benchmark/*.c)
 TEST_SRCS = $(wildcard tests/*.c)
