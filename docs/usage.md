@@ -74,6 +74,40 @@ from `A`/`B`; `addMat2InPlace` requires `A` and `B` to be disjoint; `axpyMat2`
 requires `Y` and `X` to be disjoint. Column-contiguous views use SIMD fast
 paths; transposed/strided views fall back to scalar paths.
 
+## The `Mat3` batched 3-D view
+
+`Mat3` describes a rank-3 tensor / batched 2-D matrix view without owning memory:
+
+```c
+typedef struct {
+  uint32_t batch, rows, cols;
+  uint32_t batch_stride; // in elements
+  uint32_t row_stride;   // in elements
+  uint32_t col_stride;   // 1 for contiguous row-major slices
+  float *data;
+} Mat3;
+```
+
+Zero-copy view helpers:
+
+```c
+Mat2 s = sliceMat3(&X, b);           // 2-D slice at batch index b
+Mat3 t = transposeMat3(&X);          // swap rows <-> cols
+Mat3 p = permuteMat3(&X, 2, 0, 1);   // arbitrary axis permutation
+```
+
+Batched multiplication and 3-D elementwise ops accept `batch == 1` inputs to
+broadcast across `C->batch`:
+
+```c
+void mulMat3(Mat3 *C, const Mat3 *A, const Mat3 *B);
+void gemmMat3(Mat3 *C, const Mat3 *A, const Mat3 *B, float alpha,
+              const Mat3 *D, float beta);
+void addMat3(Mat3 *C, const Mat3 *A, const Mat3 *B);
+void addMat3InPlace(Mat3 *A, const Mat3 *B);
+void axpyMat3(Mat3 *Y, float alpha, const Mat3 *X);
+```
+
 ## Runtime behaviour
 
 - Large problems run on a shared cross-platform thread pool (POSIX pthreads /
@@ -93,6 +127,8 @@ paths; transposed/strided views fall back to scalar paths.
 
 ```sh
 make bench
-bin/bench_matmul 1024 5
-bin/bench_elementwise 4096 5
+bin/benchmark/mat2/bench_mul 1024 5
+bin/benchmark/mat2/bench_elementwise 4096 5
+bin/benchmark/mat3/bench_mul 5
+bin/benchmark/mat3/bench_elementwise 64 512 5
 ```

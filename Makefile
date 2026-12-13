@@ -14,14 +14,14 @@ EXE = $(BIN)/$(NAME)
 APP_SRCS = main.c
 LIB_SRCS = $(wildcard mat/src/*.c mat/src/*/*.c)
 VENDOR_SRCS = $(wildcard vendor/rng/*.c)
-BENCH_SRCS = $(wildcard benchmark/*.c)
+BENCH_SRCS = $(wildcard benchmark/*.c benchmark/*/*.c)
 TEST_SRCS = $(wildcard tests/*.c)
 
 APP_OBJS = $(patsubst %.c,$(OBJ)/%.o,$(APP_SRCS))
 LIB_OBJS = $(patsubst %.c,$(OBJ)/%.o,$(LIB_SRCS))
 VENDOR_OBJS = $(patsubst %.c,$(OBJ)/%.o,$(VENDOR_SRCS))
-BENCH_OBJS = $(patsubst benchmark/%.c,$(OBJ)/benchmark/%.o,$(BENCH_SRCS))
-BENCH_BINS = $(patsubst benchmark/%.c,$(BIN)/%,$(BENCH_SRCS))
+BENCH_OBJS = $(patsubst %.c,$(OBJ)/%.o,$(BENCH_SRCS))
+BENCH_BINS = $(patsubst %.c,$(BIN)/%,$(BENCH_SRCS))
 TEST_OBJS = $(patsubst tests/%.c,$(OBJ)/tests/%.o,$(TEST_SRCS))
 TEST_BINS = $(patsubst tests/%.c,$(BIN)/%,$(TEST_SRCS))
 DEPS = $(APP_OBJS:.o=.d) $(LIB_OBJS:.o=.d) $(VENDOR_OBJS:.o=.d) \
@@ -44,7 +44,7 @@ $(EXE): $(APP_OBJS) $(VENDOR_OBJS) $(LIB)
 	@mkdir -p $(@D)
 	$(CC) $(LDFLAGS) $(APP_OBJS) $(VENDOR_OBJS) $(LIB) $(LDLIBS) -o $@
 
-$(BENCH_BINS): $(BIN)/%: $(OBJ)/benchmark/%.o $(VENDOR_OBJS) $(LIB)
+$(BENCH_BINS): $(BIN)/%: $(OBJ)/%.o $(VENDOR_OBJS) $(LIB)
 	@mkdir -p $(@D)
 	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
@@ -67,8 +67,8 @@ hot:
 clean:
 	@rm -rf $(BIN) $(OBJ) $(LIBDIR)
 
-cdb: clean
-	@bear -- $(MAKE) all bench $(TEST_BINS)
+cdb:
+	@bear -- $(MAKE) -B all bench $(TEST_BINS)
 
 -include $(DEPS)
 

@@ -1,7 +1,7 @@
 // GEMM shape benchmark. Measures the kernel paths of libmat for a square
 // problem: row-major, transposed layouts, and the fused epilogue.
 //
-// Usage: bin/bench_matmul [n] [iters]
+// Usage: bin/benchmark/mat2/bench_mul [n] [iters]
 #include "mul.h"
 #include "rng.h"
 #include <stdio.h>

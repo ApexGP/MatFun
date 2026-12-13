@@ -2,7 +2,7 @@
 // 12 bytes per element (two reads + one write), so the reported throughput is
 // a practical DRAM-bandwidth check.
 //
-// Usage: bin/bench_elementwise [n] [iters]
+// Usage: bin/benchmark/mat2/bench_elementwise [n] [iters]
 #include "elementwise.h"
 #include "rng.h"
 #include <stdio.h>

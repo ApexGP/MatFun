@@ -1,19 +1,22 @@
 # MatFun
 
-A small, self-contained 2-D matrix library in C with hand-written SIMD
-microkernels for ARM64 (NEON) and x86-64 (AVX2+FMA).
+A small, self-contained 2-D and 3-D (batched) matrix library in C with
+hand-written SIMD microkernels for ARM64 (NEON) and x86-64 (AVX2+FMA).
 
 ## Features
 
-- **Views, not ownership.** `Mat2` is a 24-byte descriptor with explicit row and
-  column strides. Contiguous, padded, sub-matrix, and zero-copy transposed
-  views all share the same kernels.
-- **Optimized GEMM.** `mulMat2` and `gemmMat2` (`C = alpha*A*B + beta*D`) use
+- **Views, not ownership.** `Mat2` (2-D) and `Mat3` (3-D batched) are explicit-
+  stride descriptors. Contiguous, padded, sub-matrix, zero-copy sliced
+  (`sliceMat3`), transposed (`transposeMat2`/`transposeMat3`), and arbitrarily
+  permuted (`permuteMat3`) views share the same kernels.
+- **Optimized GEMM & Batched GEMM.** `mulMat2`/`gemmMat2` and
+  `mulMat3`/`gemmMat3` (`C = alpha*A*B + beta*D`, with `batch=1` broadcast) use
   BLIS-style cache blocking, hand-written SIMD microkernels (ARM64 NEON 8x12,
   x86-64 AVX2+FMA 6x16, portable 4x8 fallback), fused epilogues, and a
   cross-platform shared thread pool with dynamic chunking.
-- **Elementwise ops.** `addMat2`, `addMat2InPlace`, and `axpyMat2` with
-  hand-written NEON and AVX2 fast paths.
+- **Elementwise ops.** `addMat2`/`addMat3`, `addMat2InPlace`/`addMat3InPlace`,
+  and `axpyMat2`/`axpyMat3` (with `batch=1` broadcast) with hand-written NEON
+  and AVX2 fast paths.
 - **Small dependencies.** `lib/libmat.a` needs only libc and platform threads
   (POSIX pthreads or Windows Win32 threads). The SplitMix64 RNG in `vendor/rng`
   is separate.
@@ -23,8 +26,8 @@ microkernels for ARM64 (NEON) and x86-64 (AVX2+FMA).
 ```sh
 make        # bin/main (built-in smoke benchmark)
 make lib    # lib/libmat.a
-make test   # build and run tests/ (bin/test_mat)
-make bench  # bin/bench_matmul, bin/bench_elementwise
+make test   # build and run tests/ (bin/test_mat, bin/test_mat3)
+make bench  # bin/benchmark/{mat2,mat3}/bench_{mul,elementwise}
 make run    # run bin/main
 make clean
 ```
@@ -60,9 +63,11 @@ mat/include/          public headers: utils.h, mul.h, elementwise.h
 mat/src/runtime/      cross-platform OS primitives & shared thread pool
 mat/src/kernels/      reusable GEMM & 1D elementwise SIMD kernels (NEON/AVX2/scalar)
 mat/src/mat2/         Mat2 view helpers, GEMM driver, elementwise driver
+mat/src/mat3/         Mat3 view helpers, batched GEMM driver, elementwise driver
 vendor/rng/           SplitMix64 RNG (not part of libmat)
 tests/                correctness and concurrency test suite (`make test`)
-benchmark/            standalone benchmark programs (`make bench`)
+benchmark/mat2/       Mat2 benchmarks (`make bench`)
+benchmark/mat3/       Mat3 benchmarks (`make bench`)
 docs/                 usage examples and design notes
 main.c                small benchmark / smoke test
 ```

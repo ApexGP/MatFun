@@ -9,9 +9,9 @@ owned by the caller; the library only provides views and operations.
 ## Modules
 
 ```
-mat/include/utils.h             Mat2, printMat2, transposeMat2, mat2SetNumThreads
-mat/include/mul.h               mulMat2, gemmMat2 (documented contract)
-mat/include/elementwise.h       addMat2, addMat2InPlace, axpyMat2
+mat/include/utils.h             Mat2/Mat3 views, slice/transpose/permute, thread config
+mat/include/mul.h               mulMat2/gemmMat2, mulMat3/gemmMat3
+mat/include/elementwise.h       add/addInPlace/axpy for Mat2 and Mat3
 mat/src/internal.h              architecture detection, runtime AVX2 probe, aligned alloc
 mat/src/runtime/platform.h      POSIX / Windows thread, lock, condvar, atomic helpers
 mat/src/runtime/parallel.{h,c}  shared thread pool with dynamic atomic chunking
@@ -19,7 +19,8 @@ mat/src/kernels/gemm_kernel.h   shared GEMM microkernel & packing dispatch inter
 mat/src/kernels/gemm_{neon,avx2,scalar}.c  ISA-specific microkernels & packing
 mat/src/kernels/ew_kernel.h     shared 1D contiguous elementwise SIMD interface
 mat/src/kernels/ew_{neon,avx2,scalar}.c    ISA-specific 1D elementwise kernels
-mat/src/mat2/{utils,mul,elementwise}.c     Mat2 drivers (future Mat3/MatN live beside mat2/)
+mat/src/mat2/{utils,mul,elementwise}.c     Mat2 drivers
+mat/src/mat3/{utils,mul,elementwise}.c     Mat3 batched drivers (reuses runtime/ & kernels/)
 ```
 
 `mat/src/` headers are private to the library; public headers in `mat/include/`
@@ -62,6 +63,29 @@ same high-throughput microkernel. Adaptive `nc_block` fits matrices up to
 `N ~ 2700` in a single `jc` pass (packing `A` only once and cutting outer
 barriers) while bounding `packB` scratch to 4 MB (<= 12 KB stack for `packA`;
 OOM shrinks block sizes into a stack `packB` fallback).
+
+## Mat3 batched GEMM & elementwise
+
+`mat/src/mat3/mul.c` reuses the exact same `kernels/` microkernels and selects
+among three parallel regimes automatically:
+
+1. **Broadcast `B` (`B->batch == 1, C->batch > 1`)**: packs the shared weight
+   matrix `B` once per `(jc, pc)` block and dynamically parallelizes across all
+   `(batch, row_strip)` pairs — eliminating `B - 1` redundant packs for batched
+   linear / projection layers.
+2. **Batch-parallel (small/medium slices `< MAT3_INTRA_SLICE_MIN_WORK`)**:
+   distributes `[0, B)` batches across workers with per-chunk reusable `packB`
+   scratch (`MAT3_BATCH_NC = 384`) and zero intra-slice barriers (ideal for
+   Multi-Head Attention and shapes up to ~384³).
+3. **Intra-slice parallel (large slices `>= 2^27` MACs / ~512³, or few
+   medium/large batches)**: delegates each slice to `gemmMat2` so every core
+   cooperates on one slice at a time — keeping the L2/SLC working set bounded
+   and eliminating coarse-grained E-core tail stragglers on heterogeneous ARM
+   CPUs.
+
+`mat/src/mat3/elementwise.c` flattens `[B, M]` into `B * M` logical rows for a
+single `mat2ParallelRowsChunked` dispatch, handling `batch == 1` broadcasts and
+arbitrary `permuteMat3` views.
 
 ## Epilogue fusion
 
@@ -120,6 +144,7 @@ ranges on a single shared thread pool:
 | `MATMUL_KC` | 384 | K blocking depth (`packA` <= 12 KB on stack) |
 | `MATMUL_PACKB_MAX_BYTES` | 4 MB | adaptive `packB` cap (`nc_block` up to ~2724 cols) |
 | `MATMUL_THREAD_MIN_WORK` | 2^19 | multiply-adds per panel before threading |
+| `MAT3_INTRA_SLICE_MIN_WORK` | 2^27 | per-slice MACs (~512³) above which Mat3 switches from batch-parallel to intra-slice parallel |
 | `MATMUL_PACKB_THREAD_MIN_WORK` | 2^16 | elements before parallelizing `packB` |
 | `MATMUL_EPILOGUE_THREAD_MIN_WORK` | 2^19 | elements before threading standalone epilogue |
 | `MAT2_ELEMENTWISE_THREAD_MIN_WORK` | 2^19 | elements before threading elementwise ops |
@@ -136,7 +161,11 @@ Measured on Apple M5 (10 cores: 4P + 6E, macOS arm64, Apple clang `-O3`):
 | `mulMat2` 1024^2 (`A^T*B^T`) | ~43.1 ms (50 GFLOP/s) | ~4.16 ms (~517 GFLOP/s) |
 | `gemmMat2` 1024^2 fused | ~59.5 ms (36 GFLOP/s) | ~4.18 ms (~514 GFLOP/s) |
 | `mulMat2` 1536x1152x1344 (10T) | — | ~6.77 ms (~702 GFLOP/s) |
+| `mulMat3` BMM `[64,128,128]x[64,64]` | — | ~0.265 ms (~506 GFLOP/s) |
+| `mulMat3` Linear `[32,64,1024]xW[1]` | — | ~6.81 ms (~631 GFLOP/s) |
+| `mulMat3` Large `[3,1024,1024]` | — | ~10.39 ms (~620 GFLOP/s) |
 | `axpyMat2` 4096^2 | ~2.2 ms (90 GB/s) | ~1.76 ms (~114 GB/s) |
+| `addMat3InPlace` `[64,512,512]` | — | ~1.52 ms (~133 GB/s) |
 
 ## Limitations
 

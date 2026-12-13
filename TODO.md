@@ -41,6 +41,11 @@
 - [x] 目录分层重构（防单文件膨胀，面向 Mat3/MatN 扩展）：拆分 `mat/src/runtime/`（`platform.h` + `parallel.{h,c}`）、`mat/src/kernels/`（可复用 `gemm_{neon,avx2,scalar}.c` 与 1D `ew_{neon,avx2,scalar}.c`）、`mat/src/mat2/`（`utils.c`/`mul.c`/`elementwise.c`）
 - [x] GEMM 二次调优：Makefile 升级 `-O3`、`KC=384` + 自适应 `NC`（`packB` 上限 4 MB，常规矩阵单次 `jc` 覆盖且 `A` 仅打包一次，外层 barrier 大减）+ NEON 4 步展开软件预取；Apple M5 上 `1024²` 达 **3.45 ms (~622 GFLOP/s)**、`1536×1152×1344` 达 **6.77 ms (~702 GFLOP/s)**，反超 `Avafly/optimize-gemm`（+14.9% best / +24.6% avg）
 - [x] 测试套件正式入库：`tests/test_mat.c` + 独立 `make test` 目标（与 `make bench` 解耦），覆盖零维、奇异非对齐形状、全转置/padding、`D==C`/`D^T`/`C^T`、NaN 防护、动态切换线程数、6 线程并发重入，已通过 `-O3`/`-Wpedantic`、ASan+UBSan、TSan 及 `x86_64` 交叉编译与 `clang-format` 检查
+- [x] `Mat3` 3-D 批量矩阵/张量实现（零重复复用 `runtime/` 与 `kernels/`）：
+  - 公开 API 扩展现有头文件：`utils.h`（`Mat3`、`printMat3`、`sliceMat3`、`transposeMat3`、`permuteMat3`）、`mul.h`（`mulMat3`/`gemmMat3`，支持 `A`/`B`/`D` 的 `batch=1` 广播与任意轴置换视图）、`elementwise.h`（`addMat3`/`addMat3InPlace`/`axpyMat3` 含 `batch=1` 广播）。
+  - `mat/src/mat3/mul.c` 三模式自适应并行：广播权重 `B` 单次打包 + `(batch, row_strip)` 全核并行（`[32,64,1024]×W[1]` 达 **631 GFLOP/s**）、中小切片多批次零内部屏障 Batch 并行（Attention `[64,128,128]×64` 达 **506 GFLOP/s**，`MAT3_BATCH_NC=384`）、大切片（`>= MAT3_INTRA_SLICE_MIN_WORK = 2^27` / ~512³）或少批次切换 Slice 内全核并行（消除 `32×1024³` 下 L2 击穿与 E-core 粗粒度拖尾，耗时从 152–361 ms 剧烈抖动优化至稳定 **114–146 ms / 602 GFLOP/s**）。
+  - `mat/src/mat3/elementwise.c` 扁平 `B*M` 行并行（`[64,512,512]` `addMat3InPlace` 达 **133 GB/s**）。
+  - 新增 `tests/test_mat3.c`（全 6 种轴置换、三模式 GEMM、广播、非连续 permute GEMM、padding 哨兵、NaN 防护、并发重入，通过 `-O3`/`-Wpedantic`/ASan+UBSan/TSan/`x86_64` 交叉编译）与规范分目录 `benchmark/{mat2,mat3}/bench_{mul,elementwise}.c`。
 
 ### RNG
 - [x] 状态封装为 `Rng` 结构体（`rng_seed`/`rng_u`/`rng_f` 按引用传参），删除废弃 xorshift
@@ -58,7 +63,7 @@
 ## 待办
 
 ### 功能
-- [ ] 新增 Mat3/MatN 时直接新建 `mat/src/mat3/`（或 `matn/`）目录，零重复复用 `runtime/` 与 `kernels/`
+- [ ] 新增 MatN 时直接新建 `mat/src/matn/` 目录，零重复复用 `runtime/` 与 `kernels/`
 
 ### 性能
 - [ ] 探索 Apple Silicon AMX / SME 或 ARMv8.2+ 点积/矩阵扩展（如需进一步突破 NEON 峰值）
