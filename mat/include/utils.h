@@ -55,8 +55,9 @@ Mat3 permuteMat3(const Mat3 *m, uint32_t d0, uint32_t d1, uint32_t d2);
 
 // Configure or query the maximum thread count used by the shared thread pool
 // (including the calling thread). Passing 0 resets to the platform default
-// (MAT2_NUM_THREADS env var if set, otherwise detected CPU cores capped by
-// MAT2_MAX_THREADS). Must not be called concurrently with matrix operations.
+// (MAT2_NUM_THREADS env var if set, otherwise detected CPU cores — physical
+// cores on Windows 7+ when available — capped by MAT2_MAX_THREADS). Must not
+// be called concurrently with matrix operations.
 void mat2SetNumThreads(uint32_t num_threads);
 uint32_t mat2GetNumThreads(void);
 

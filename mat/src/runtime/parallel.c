@@ -1,8 +1,10 @@
 #include "runtime/parallel.h"
+#include "internal.h"
 #include "runtime/platform.h"
 #include "utils.h"
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifndef MAT2_MAX_THREADS
 #define MAT2_MAX_THREADS 16
@@ -12,6 +14,16 @@
 // space with sub-microsecond wakeup latency while dropping to 0% CPU when idle.
 #ifndef MAT2_POOL_SPIN_ITERS
 #define MAT2_POOL_SPIN_ITERS 4096
+#endif
+
+// Apple Silicon and several server ARM64 CPUs use 128-byte coherence lines;
+// 64 bytes suffices on x86 and 32-bit targets.
+#ifndef MAT2_CACHELINE
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define MAT2_CACHELINE 128
+#else
+#define MAT2_CACHELINE 64
+#endif
 #endif
 
 // Shared thread pool with (total_threads - 1) background workers; the calling
@@ -31,19 +43,14 @@ struct Mat2Pool {
   uint32_t chunk_size;
   uint32_t num_chunks;
 
-  char pad0[64];
-  mat2_atomic_u32 next_chunk;
-  char pad1[64];
-  mat2_atomic_u32 generation;
-  char pad2[64];
-  mat2_atomic_u32 done_workers;
-  char pad3[64];
-  mat2_atomic_u32 sleeping_workers;
-  mat2_atomic_u32 caller_waiting;
-  mat2_atomic_u32 stop;
-  char pad4[64];
+  MAT2_ALIGN(MAT2_CACHELINE) mat2_atomic_u32 next_chunk;
+  MAT2_ALIGN(MAT2_CACHELINE) mat2_atomic_u32 generation;
+  MAT2_ALIGN(MAT2_CACHELINE) mat2_atomic_u32 done_workers;
+  MAT2_ALIGN(MAT2_CACHELINE) mat2_atomic_u32 sleeping_workers;
+  MAT2_ALIGN(MAT2_CACHELINE) mat2_atomic_u32 caller_waiting;
+  MAT2_ALIGN(MAT2_CACHELINE) mat2_atomic_u32 stop;
 
-  mat2_mutex_t mutex;
+  MAT2_ALIGN(MAT2_CACHELINE) mat2_mutex_t mutex;
   mat2_cond_t work_ready;
   mat2_cond_t job_done;
 
@@ -88,9 +95,11 @@ static MAT2_THREAD_RET pool_worker_main(void *arg) {
     if (gen == seen_gen && !mat2_load_acq(&pool->stop)) {
       for (int spin = 0; spin < MAT2_POOL_SPIN_ITERS; ++spin) {
         mat2_cpu_pause();
-        gen = mat2_load_acq(&pool->generation);
-        if (gen != seen_gen || mat2_load_acq(&pool->stop))
+        if (mat2_load_rlx(&pool->generation) != seen_gen ||
+            mat2_load_rlx(&pool->stop)) {
+          gen = mat2_load_acq(&pool->generation);
           break;
+        }
       }
     }
 
@@ -136,7 +145,7 @@ static void pool_destroy(Mat2Pool *pool) {
   mat2_mutex_destroy(&pool->mutex);
   mat2_cond_destroy(&pool->work_ready);
   mat2_cond_destroy(&pool->job_done);
-  free(pool);
+  mat2_aligned_free(pool);
 }
 
 static void pool_atexit_cleanup(void) {
@@ -176,9 +185,11 @@ static Mat2Pool *pool_create(uint32_t total_threads) {
   if (worker_count > MAT2_MAX_THREADS)
     worker_count = MAT2_MAX_THREADS;
 
-  Mat2Pool *pool = (Mat2Pool *)calloc(1, sizeof(*pool));
+  Mat2Pool *pool =
+      (Mat2Pool *)mat2_aligned_alloc(MAT2_CACHELINE, sizeof(*pool));
   if (!pool)
     return NULL;
+  memset(pool, 0, sizeof(*pool));
   mat2_mutex_init(&pool->mutex);
   mat2_cond_init(&pool->work_ready);
   mat2_cond_init(&pool->job_done);
@@ -196,7 +207,7 @@ static Mat2Pool *pool_create(uint32_t total_threads) {
     mat2_mutex_destroy(&pool->mutex);
     mat2_cond_destroy(&pool->work_ready);
     mat2_cond_destroy(&pool->job_done);
-    free(pool);
+    mat2_aligned_free(pool);
     return NULL;
   }
   return pool;
@@ -267,8 +278,10 @@ static void pool_run_chunked(Mat2Pool *pool, Mat2RowFn fn, void *context,
 
   if (mat2_load_acq(&pool->done_workers) < pool->worker_count) {
     for (int spin = 0; spin < MAT2_POOL_SPIN_ITERS; ++spin) {
-      if (mat2_load_acq(&pool->done_workers) >= pool->worker_count)
+      if (mat2_load_rlx(&pool->done_workers) >= pool->worker_count) {
+        (void)mat2_load_acq(&pool->done_workers);
         return;
+      }
       mat2_cpu_pause();
     }
     mat2_mutex_lock(&pool->mutex);

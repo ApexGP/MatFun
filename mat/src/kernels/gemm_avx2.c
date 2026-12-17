@@ -4,7 +4,7 @@
 #include <immintrin.h>
 #include <stddef.h>
 
-#if MAT2_HAVE_AVX2_RUNTIME
+#if MAT2_HAVE_AVX2_RUNTIME && (defined(__GNUC__) || defined(__clang__))
 #define MAT2_AVX2_ATTR __attribute__((target("avx2,fma")))
 #else
 #define MAT2_AVX2_ATTR
@@ -142,11 +142,14 @@ void mat2GemmUkernelAvx2_6x16(uint32_t kc, const float *restrict pa,
       (accumulate || !has_d || d_col_stride == 1)) {
     gemmUkernelAvx2_6x16Full(kc, pa, pb, c, c_row_stride, d, d_row_stride, beta,
                              has_d, accumulate);
-    return;
+  } else {
+    gemmUkernelAvx2_6x16Edge(kc, pa, pb, c, c_row_stride, c_col_stride, d,
+                             d_row_stride, d_col_stride, mr, nr, beta, has_d,
+                             accumulate);
   }
-  gemmUkernelAvx2_6x16Edge(kc, pa, pb, c, c_row_stride, c_col_stride, d,
-                           d_row_stride, d_col_stride, mr, nr, beta, has_d,
-                           accumulate);
+#if MAT2_HAVE_AVX2_RUNTIME && defined(_MSC_VER) && !defined(__clang__)
+  _mm256_zeroupper();
+#endif
 }
 
 #else

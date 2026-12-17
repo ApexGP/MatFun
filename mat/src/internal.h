@@ -12,14 +12,19 @@
 #define MAT2_HAVE_NEON 0
 #endif
 
-#if defined(__AVX2__) && defined(__FMA__)
+// MSVC /arch:AVX2 enables both AVX2 and FMA3 without defining __FMA__.
+// Define MAT2_FORCE_RUNTIME_AVX2 when compiling only the AVX2 kernel TUs with
+// /arch:AVX2 so they keep exporting the runtime-dispatch symbol names instead
+// of colliding with ew_scalar.c / gemm_scalar.c.
+#if !defined(MAT2_FORCE_RUNTIME_AVX2) && defined(__AVX2__) &&                  \
+    (defined(__FMA__) || (defined(_MSC_VER) && !defined(__clang__)))
 #define MAT2_HAVE_AVX2_STATIC 1
 #else
 #define MAT2_HAVE_AVX2_STATIC 0
 #endif
 
 #if !MAT2_HAVE_AVX2_STATIC && (defined(__x86_64__) || defined(_M_X64)) &&      \
-    (defined(__GNUC__) || defined(__clang__))
+    (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER))
 #define MAT2_HAVE_AVX2_RUNTIME 1
 #else
 #define MAT2_HAVE_AVX2_RUNTIME 0
@@ -33,9 +38,18 @@
 #define MAT2_SIMD
 #endif
 
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(__clang__)
 #define MAT2_ALIGN(n) __declspec(align(n))
 #define MAT2_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define MAT2_ALIGN(n) __attribute__((aligned(n)))
+#define MAT2_NOINLINE __attribute__((noinline))
+#else
+#define MAT2_ALIGN(n)
+#define MAT2_NOINLINE
+#endif
+
+#if defined(_WIN32)
 #include <malloc.h>
 static inline void *mat2_aligned_alloc(size_t alignment, size_t size) {
   return _aligned_malloc(size, alignment);
@@ -44,12 +58,6 @@ static inline void mat2_aligned_free(void *ptr) {
   _aligned_free(ptr);
 }
 #else
-#define MAT2_ALIGN(n) __attribute__((aligned(n)))
-#if defined(__GNUC__) || defined(__clang__)
-#define MAT2_NOINLINE __attribute__((noinline))
-#else
-#define MAT2_NOINLINE
-#endif
 static inline void *mat2_aligned_alloc(size_t alignment, size_t size) {
   void *ptr = NULL;
   if (posix_memalign(&ptr, alignment, size) != 0)
@@ -75,6 +83,32 @@ static inline uint64_t mat2_round_up_u64(uint64_t a, uint64_t b) {
 }
 
 #if MAT2_HAVE_AVX2_RUNTIME
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <immintrin.h>
+#include <intrin.h>
+static inline int mat2_cpu_has_avx2_fma(void) {
+  static volatile long cached = -1;
+  long v = cached;
+  if (v < 0) {
+    int regs[4] = {0, 0, 0, 0};
+    int ok = 0;
+    __cpuid(regs, 0);
+    if (regs[0] >= 7) {
+      __cpuid(regs, 1);
+      int osxsave = (regs[2] & (1 << 27)) != 0;
+      int avx = (regs[2] & (1 << 28)) != 0;
+      int fma = (regs[2] & (1 << 12)) != 0;
+      if (osxsave && avx && fma && ((_xgetbv(0) & 0x6) == 0x6)) {
+        __cpuidex(regs, 7, 0);
+        ok = (regs[1] & (1 << 5)) != 0;
+      }
+    }
+    v = ok ? 1 : 0;
+    _InterlockedExchange(&cached, v);
+  }
+  return (int)v;
+}
+#else
 static inline int mat2_cpu_has_avx2_fma(void) {
   static int cached = -1;
   int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
@@ -85,6 +119,7 @@ static inline int mat2_cpu_has_avx2_fma(void) {
   }
   return v;
 }
+#endif
 #endif
 
 #endif // MAT2_INTERNAL_H

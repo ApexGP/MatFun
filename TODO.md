@@ -47,6 +47,10 @@
   - `mat/src/mat3/elementwise.c` 扁平 `B*M` 行并行（`[64,512,512]` `addMat3InPlace` 达 **133 GB/s**）。
   - 新增 `tests/test_mat3.c`（全 6 种轴置换、三模式 GEMM、广播、非连续 permute GEMM、padding 哨兵、NaN 防护、并发重入，通过 `-O3`/`-Wpedantic`/ASan+UBSan/TSan/`x86_64` 交叉编译）与规范分目录 `benchmark/{mat2,mat3}/bench_{mul,elementwise}.c`。
 - [x] 代码质量审查修复：统一 `mat2/` 与 `mat3/` 调优常量、`packB` 面板打包/分配回退与 strided 逐行辅助函数；抽离 `mat2Clear`/`mat2Scale` 消除 `mat3/mul.c` 借道 `gemmMat2(alpha=0)`；修复 NEON `Full` 微核 `c`/`d` `restrict` UB 及冷路径 `MAT2_NOINLINE` 拆分（移除驱动层 `#if MAT2_HAVE_NEON`，实测无回退：`mat2/bench_mul 1024` 达 **731.9 GFLOP/s**、`mat2/bench_elementwise 4096` `axpy` 达 **132.3 GB/s**、`mat3/bench_mul` Linear 达 **739.8 GFLOP/s**、`mat3/bench_elementwise` 达 **141.1 GB/s**）；修复 OOM 回退 `kc_block`/`nc_block` 夹紧与零除防护；所有 `uint32_t` 上取整/步进与线程池切片改为无溢出计算；`mat2GetNumThreads` 返回实际已创建线程数；统一头文件保护宏（`MAT2_UTILS_H`/`MAT2_MUL_H`）、对齐 stride 契约文档、补齐任意步长哨兵测试、线程创建返回值校验与 `benchmark/mat2` warmup。
+- [x] Windows / MSVC 专项优化与线程池缓存行对齐：
+  - `platform.h`：将 MSVC 原子加载/release 存储由 `_InterlockedOr`/`_InterlockedExchange` 改为非锁 `__iso_volatile_load32`/`__iso_volatile_store32` + 平台屏障（`clang-cl` 放行至 `__atomic_*`，ARM64 relaxed RMW 用 `_InterlockedExchangeAdd_nf`）；新增 `mat2_load_rlx` 优化 `parallel.c` 自旋轮询；Windows `mat2_detect_cores` 改用 `GetLogicalProcessorInformationEx` 统计跨处理器组物理核数；`mat2_worker_qos_hint` 动态加载 `SetThreadInformation` 关闭 Win11 EcoQoS 节流。
+  - `internal.h` / `gemm_avx2.c` / `ew_avx2.c`：修复 MSVC `/arch:AVX2` 未定义 `__FMA__` 导致的静态分支失效；为纯 MSVC x64 开启基于 `__cpuid`/`__cpuidex`/`_xgetbv(0)` 的运行时 AVX2+FMA 分派。
+  - `parallel.c`：新增 `MAT2_CACHELINE`（ARM64 128 字节 / 其余 64 字节），`Mat2Pool` 按缓存行对齐分配并拆分 `sleeping_workers`/`caller_waiting`/`stop` 独立占行，消除 Apple Silicon 128B 缓存行下的伪共享。
 
 ### RNG
 - [x] 状态封装为 `Rng` 结构体（`rng_seed`/`rng_u`/`rng_f` 按引用传参），删除废弃 xorshift

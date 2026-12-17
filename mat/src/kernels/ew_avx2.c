@@ -5,7 +5,11 @@
 #include <stddef.h>
 
 #if MAT2_HAVE_AVX2_RUNTIME
+#if defined(__GNUC__) || defined(__clang__)
 #define MAT2_AVX2_ATTR __attribute__((target("avx2,fma")))
+#else
+#define MAT2_AVX2_ATTR
+#endif
 #define MAT2_EW_ADD_NAME mat2EwAddAvx2
 #define MAT2_EW_ADD_IP_NAME mat2EwAddInPlaceAvx2
 #define MAT2_EW_AXPY_NAME mat2EwAxpyAvx2
@@ -18,6 +22,12 @@
 #define MAT2_EW_AXPY_NAME mat2EwAxpyContiguous
 #define MAT2_EW_SCALE_NAME mat2EwScaleContiguous
 #define MAT2_EW_SCALE_IP_NAME mat2EwScaleInPlaceContiguous
+#endif
+
+#if MAT2_HAVE_AVX2_RUNTIME && defined(_MSC_VER) && !defined(__clang__)
+#define MAT2_AVX2_EXIT() _mm256_zeroupper()
+#else
+#define MAT2_AVX2_EXIT() ((void)0)
 #endif
 
 MAT2_AVX2_ATTR
@@ -49,6 +59,7 @@ void MAT2_EW_ADD_NAME(float *restrict c, const float *restrict a,
     for (; j < N; ++j)
       cr[j] = ar[j] + br[j];
   }
+  MAT2_AVX2_EXIT();
 }
 
 MAT2_AVX2_ATTR
@@ -78,6 +89,7 @@ void MAT2_EW_ADD_IP_NAME(float *restrict a, const float *restrict b, uint32_t N,
     for (; j < N; ++j)
       ar[j] += br[j];
   }
+  MAT2_AVX2_EXIT();
 }
 
 MAT2_AVX2_ATTR
@@ -110,6 +122,7 @@ void MAT2_EW_AXPY_NAME(float *restrict y, const float *restrict x, float alpha,
     for (; j < N; ++j)
       yr[j] += alpha * xr[j];
   }
+  MAT2_AVX2_EXIT();
 }
 
 MAT2_AVX2_ATTR
@@ -136,6 +149,7 @@ void MAT2_EW_SCALE_NAME(float *restrict c, const float *restrict d, float beta,
     for (; j < N; ++j)
       cr[j] = beta * dr[j];
   }
+  MAT2_AVX2_EXIT();
 }
 
 MAT2_AVX2_ATTR
@@ -160,6 +174,7 @@ void MAT2_EW_SCALE_IP_NAME(float *c, float beta, uint32_t N, uint32_t m0,
     for (; j < N; ++j)
       cr[j] *= beta;
   }
+  MAT2_AVX2_EXIT();
 }
 
 #else

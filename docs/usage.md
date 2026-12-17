@@ -7,8 +7,10 @@ make lib
 cc -O2 -Imat/include app.c -Llib -lmat -pthread -o app
 ```
 
-`libmat.a` depends only on libc and pthreads. The RNG lives in `vendor/rng` and
-is linked separately when needed.
+`libmat.a` depends only on libc and pthreads (or Win32 threads on Windows;
+default thread count uses physical cores on Windows 7+ when available, and can
+always be overridden via `mat2SetNumThreads()` or `MAT2_NUM_THREADS`). The RNG
+lives in `vendor/rng` and is linked separately when needed.
 
 ## The `Mat2` view
 
