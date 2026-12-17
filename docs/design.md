@@ -12,13 +12,14 @@ owned by the caller; the library only provides views and operations.
 mat/include/utils.h             Mat2/Mat3 views, slice/transpose/permute, thread config
 mat/include/mul.h               mulMat2/gemmMat2, mulMat3/gemmMat3
 mat/include/elementwise.h       add/addInPlace/axpy for Mat2 and Mat3
-mat/src/internal.h              architecture detection, runtime AVX2 probe, aligned alloc
+mat/src/internal.h              architecture detection, runtime AVX2 probe, aligned alloc, safe ceil-div
 mat/src/runtime/platform.h      POSIX / Windows thread, lock, condvar, atomic helpers
 mat/src/runtime/parallel.{h,c}  shared thread pool with dynamic atomic chunking
-mat/src/kernels/gemm_kernel.h   shared GEMM microkernel & packing dispatch interface
-mat/src/kernels/gemm_{neon,avx2,scalar}.c  ISA-specific microkernels & packing
-mat/src/kernels/ew_kernel.h     shared 1D contiguous elementwise SIMD interface
+mat/src/kernels/gemm_kernel.h   shared GEMM config, packB helpers & microkernel dispatch
+mat/src/kernels/gemm_{neon,avx2,scalar}.c  ISA-specific microkernels, packing & shared packB
+mat/src/kernels/ew_kernel.h     shared 1D elementwise config, contiguous SIMD & strided helpers
 mat/src/kernels/ew_{neon,avx2,scalar}.c    ISA-specific 1D elementwise kernels
+mat/src/mat2/mul_internal.h     internal Mat2 clear/scale helpers reused by Mat3/MatN
 mat/src/mat2/{utils,mul,elementwise}.c     Mat2 drivers
 mat/src/mat3/{utils,mul,elementwise}.c     Mat3 batched drivers (reuses runtime/ & kernels/)
 ```
@@ -29,14 +30,19 @@ never include them. `runtime/` and `kernels/` are dimension-agnostic so future
 
 ## Views and strides
 
-With `data[i*row_stride + j*col_stride]`, the library distinguishes two shapes:
+With `data[i*row_stride + j*col_stride]`, arbitrary positive strides are
+supported across all `Mat2` and `Mat3` operations (output views must not have
+overlapping elements), with fast paths for:
 
 - **row-major**: `col_stride == 1`, optional padding via `row_stride >= cols`.
 - **transposed**: `row_stride == 1`, `col_stride` is the original row stride.
+- **arbitrary strided** (e.g., `sliceMat3(permuteMat3(...))`): handled via
+  generic packing and tile write-back fallbacks.
 
-This supports padding, sub-matrices (offset `data`), and zero-copy transposes.
-Kernels assume the fast kernels receive raw `restrict` pointers; addressing
-through `Mat2 *` inside a hot loop makes GCC drop auto-vectorization.
+This supports padding, sub-matrices (offset `data`), zero-copy transposes, and
+permuted tensor slices. Kernels assume the fast kernels receive raw `restrict`
+pointers; addressing through `Mat2 *` inside a hot loop makes GCC drop
+auto-vectorization.
 
 ## GEMM architecture (BLIS 5-loop + hand-written microkernels)
 

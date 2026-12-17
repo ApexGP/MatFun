@@ -285,11 +285,13 @@ void mat2GemmPackBNeon12(const float *b, uint32_t kc, uint32_t nr,
     vst1q_f32((c_ptr) + 8, vfmaq_f32((v2), vld1q_f32((d_ptr) + 8), (vbeta)));  \
   } while (0)
 
-void mat2GemmUkernelNeon8x12Full(uint32_t kc, const float *restrict pa,
-                                 const float *restrict pb, float *restrict c,
-                                 uint32_t c_row_stride, const float *restrict d,
-                                 uint32_t d_row_stride, float beta, int has_d,
-                                 int accumulate) {
+// Note: c and d intentionally omit `restrict` because the GEMM contract allows
+// D == C (in-place accumulate).
+static void gemmUkernelNeon8x12Full(uint32_t kc, const float *restrict pa,
+                                    const float *restrict pb, float *c,
+                                    uint32_t c_row_stride, const float *d,
+                                    uint32_t d_row_stride, float beta,
+                                    int has_d, int accumulate) {
   float32x4_t c00 = vdupq_n_f32(0.0f), c01 = vdupq_n_f32(0.0f),
               c02 = vdupq_n_f32(0.0f);
   float32x4_t c10 = vdupq_n_f32(0.0f), c11 = vdupq_n_f32(0.0f),
@@ -368,6 +370,20 @@ void mat2GemmUkernelNeon8x12Full(uint32_t kc, const float *restrict pa,
   }
 }
 
+// Kept out-of-line so its stack array `tmp` does not force a stack frame or
+// stack canary onto the hot full-tile path of mat2GemmUkernelNeon8x12.
+static MAT2_NOINLINE void gemmUkernelNeon8x12Edge(
+    uint32_t kc, const float *restrict pa, const float *restrict pb, float *c,
+    uint32_t c_row_stride, uint32_t c_col_stride, const float *d,
+    uint32_t d_row_stride, uint32_t d_col_stride, uint32_t mr, uint32_t nr,
+    float beta, int has_d, int accumulate) {
+  MAT2_ALIGN(16) float tmp[8 * 12];
+  gemmUkernelNeon8x12Full(kc, pa, pb, tmp, 12, NULL, 0, 0.0f, 0, 0);
+  mat2GemmStoreTileGeneric(tmp, 12, c, c_row_stride, c_col_stride, d,
+                           d_row_stride, d_col_stride, mr, nr, beta, has_d,
+                           accumulate);
+}
+
 void mat2GemmUkernelNeon8x12(uint32_t kc, const float *restrict pa,
                              const float *restrict pb, float *c,
                              uint32_t c_row_stride, uint32_t c_col_stride,
@@ -376,16 +392,13 @@ void mat2GemmUkernelNeon8x12(uint32_t kc, const float *restrict pa,
                              float beta, int has_d, int accumulate) {
   if (mr == 8 && nr == 12 && c_col_stride == 1 &&
       (accumulate || !has_d || d_col_stride == 1)) {
-    mat2GemmUkernelNeon8x12Full(kc, pa, pb, c, c_row_stride, d, d_row_stride,
-                                beta, has_d, accumulate);
+    gemmUkernelNeon8x12Full(kc, pa, pb, c, c_row_stride, d, d_row_stride, beta,
+                            has_d, accumulate);
     return;
   }
-
-  MAT2_ALIGN(16) float tmp[8 * 12];
-  mat2GemmUkernelNeon8x12Full(kc, pa, pb, tmp, 12, NULL, 0, 0.0f, 0, 0);
-  mat2GemmStoreTileGeneric(tmp, 12, c, c_row_stride, c_col_stride, d,
-                           d_row_stride, d_col_stride, mr, nr, beta, has_d,
-                           accumulate);
+  gemmUkernelNeon8x12Edge(kc, pa, pb, c, c_row_stride, c_col_stride, d,
+                          d_row_stride, d_col_stride, mr, nr, beta, has_d,
+                          accumulate);
 }
 
 #else

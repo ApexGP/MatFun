@@ -23,9 +23,10 @@ typedef struct {
 } Mat2;
 ```
 
-Element `(i, j)` is `data[i*row_stride + j*col_stride]`. Every view must have
-`row_stride == 1` (transposed) or `col_stride == 1` (row-major); all views built
-by this library satisfy that contract.
+Element `(i, j)` is `data[i*row_stride + j*col_stride]`. Arbitrary positive
+strides are supported (for example, slices from a permuted `Mat3`); unit
+`col_stride` (row-major) and unit `row_stride` (transposed) take vectorized
+fast paths. Output views must not have overlapping elements.
 
 ```c
 float buf[6] = {1, 2, 3, 4, 5, 6};

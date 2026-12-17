@@ -92,6 +92,78 @@ void mat2GemmPackBGeneric(const float *b, uint32_t kc, uint32_t nr,
   }
 }
 
+void mat2GemmPackBPanelsRange(void *context, uint32_t p0, uint32_t p1) {
+  const Mat2PackBContext *ctx = (const Mat2PackBContext *)context;
+  const uint32_t nr_step = ctx->nr;
+  for (uint32_t p = p0; p < p1; ++p) {
+    uint32_t j = p * nr_step;
+    uint32_t nr = (ctx->nc - j < nr_step) ? (ctx->nc - j) : nr_step;
+    const float *b_src = ctx->b + (size_t)j * ctx->b_col_stride;
+    float *b_dst = ctx->pack_b + (size_t)p * ctx->kc * nr_step;
+    ctx->pack_b_fn(b_src, ctx->kc, nr, ctx->b_row_stride, ctx->b_col_stride,
+                   nr_step, b_dst);
+  }
+}
+
+Mat2PackBScratch mat2GemmAcquirePackB(uint32_t N, uint32_t K, uint32_t NR,
+                                      uint32_t max_kc_cap, uint32_t max_nc_cap,
+                                      float *stack_buf, size_t stack_cap) {
+  if (NR == 0)
+    NR = 1u;
+  uint32_t kc_block = max_kc_cap > 0 ? max_kc_cap : 1u;
+  uint32_t max_kc = (K > 0 && K < kc_block) ? K : kc_block;
+  if (K == 0)
+    max_kc = 1u;
+  uint32_t nc_block;
+  if (max_nc_cap > 0) {
+    nc_block = (max_nc_cap / NR) * NR;
+  } else {
+    size_t cap_floats = (size_t)MATMUL_PACKB_MAX_BYTES / sizeof(float);
+    size_t cap_nc = (cap_floats / max_kc / NR) * NR;
+    nc_block = (cap_nc > (size_t)UINT32_MAX) ? ((UINT32_MAX / NR) * NR)
+                                             : (uint32_t)cap_nc;
+  }
+  if (nc_block < NR)
+    nc_block = NR;
+
+  uint32_t max_nc = N < nc_block ? N : nc_block;
+  uint64_t max_nc_padded = mat2_round_up_u64(max_nc, NR);
+
+  Mat2PackBScratch scratch = {stack_buf, NULL, kc_block, nc_block};
+  size_t max_alloc_floats = SIZE_MAX / sizeof(float);
+  if (max_nc_padded <= (uint64_t)(max_alloc_floats / max_kc)) {
+    size_t pack_b_floats = (size_t)max_nc_padded * (size_t)max_kc;
+    if (pack_b_floats <= stack_cap)
+      return scratch;
+    float *heap =
+        (float *)mat2_aligned_alloc(64, pack_b_floats * sizeof(float));
+    if (heap) {
+      scratch.data = heap;
+      scratch.heap = heap;
+      return scratch;
+    }
+  }
+
+  // OOM fallback into stack_buf: clamp kc_block <= max_kc_cap so stack-local
+  // packA[MAT2_GEMM_MAX_MR * max_kc_cap] can never overflow, and respect
+  // max_nc_cap when set. Caller guarantees stack_cap >= NR.
+  uint32_t fallback_kc = kc_block < 64u ? kc_block : 64u;
+  uint32_t fallback_nc = (uint32_t)((stack_cap / fallback_kc / NR) * NR);
+  if (fallback_nc < NR) {
+    fallback_nc = NR;
+    uint32_t fit_kc = (uint32_t)(stack_cap / NR);
+    if (fit_kc == 0)
+      fit_kc = 1u;
+    if (fit_kc < fallback_kc)
+      fallback_kc = fit_kc;
+  }
+  if (max_nc_cap > 0 && fallback_nc > nc_block)
+    fallback_nc = nc_block;
+  scratch.kc_block = fallback_kc;
+  scratch.nc_block = fallback_nc;
+  return scratch;
+}
+
 #if !MAT2_HAVE_NEON && !MAT2_HAVE_AVX2_STATIC
 void mat2GemmUkernelScalar4x8(uint32_t kc, const float *restrict pa,
                               const float *restrict pb, float *c,

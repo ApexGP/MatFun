@@ -527,14 +527,22 @@ int main(void) {
 
   // 9. Concurrent multi-caller reentrancy
   test_thread_t tids[6];
+  int created[6] = {0};
   Concurrent3Arg args[6];
   for (int i = 0; i < 6; ++i) {
     args[i].tid = i;
     args[i].errors = 0;
-    test_thread_create(&tids[i], concurrent3_worker, &args[i]);
+    if (test_thread_create(&tids[i], concurrent3_worker, &args[i]) == 0) {
+      created[i] = 1;
+    } else {
+      fprintf(stderr, "FAIL [concurrent3_worker]: thread %d create failed\n",
+              i);
+      ++g_failures;
+    }
   }
   for (int i = 0; i < 6; ++i) {
-    test_thread_join(tids[i]);
+    if (created[i])
+      test_thread_join(tids[i]);
     g_failures += args[i].errors;
   }
 

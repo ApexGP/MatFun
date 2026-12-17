@@ -2,6 +2,7 @@
 #define MAT2_INTERNAL_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 // Architecture feature detection for hand-written SIMD microkernels.
@@ -34,6 +35,7 @@
 
 #if defined(_MSC_VER)
 #define MAT2_ALIGN(n) __declspec(align(n))
+#define MAT2_NOINLINE __declspec(noinline)
 #include <malloc.h>
 static inline void *mat2_aligned_alloc(size_t alignment, size_t size) {
   return _aligned_malloc(size, alignment);
@@ -43,6 +45,11 @@ static inline void mat2_aligned_free(void *ptr) {
 }
 #else
 #define MAT2_ALIGN(n) __attribute__((aligned(n)))
+#if defined(__GNUC__) || defined(__clang__)
+#define MAT2_NOINLINE __attribute__((noinline))
+#else
+#define MAT2_NOINLINE
+#endif
 static inline void *mat2_aligned_alloc(size_t alignment, size_t size) {
   void *ptr = NULL;
   if (posix_memalign(&ptr, alignment, size) != 0)
@@ -53,6 +60,19 @@ static inline void mat2_aligned_free(void *ptr) {
   free(ptr);
 }
 #endif
+
+// Widened integer helpers (b must be > 0).
+// mat2_ceil_div_u32 never overflows for any uint32_t a, b > 0.
+// mat2_round_up_u64 is intended for uint32_t-scale dimensions widened to
+// uint64_t (caller ensures the rounded multiple fits in uint64_t).
+static inline uint32_t mat2_ceil_div_u32(uint32_t a, uint32_t b) {
+  return (uint32_t)(((uint64_t)a + (uint64_t)b - 1u) / (uint64_t)b);
+}
+
+static inline uint64_t mat2_round_up_u64(uint64_t a, uint64_t b) {
+  uint64_t rem = a % b;
+  return rem == 0 ? a : a + (b - rem);
+}
 
 #if MAT2_HAVE_AVX2_RUNTIME
 static inline int mat2_cpu_has_avx2_fma(void) {

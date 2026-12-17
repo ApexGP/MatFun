@@ -6,6 +6,8 @@
 // =================================== Mat2 ===================================
 
 // 2-D elementwise operations. Operands must have identical shapes.
+// Arbitrary positive strides are supported (col_stride == 1 takes the SIMD
+// fast path). Output views must not have overlapping elements.
 
 // C = A + B. C must not overlap A or B.
 void addMat2(Mat2 *C, const Mat2 *A, const Mat2 *B);
@@ -20,6 +22,7 @@ void axpyMat2(Mat2 *Y, float alpha, const Mat2 *X);
 
 // 3-D elementwise operations. rows and cols must match across operands;
 // input batch may equal output batch or 1 (batch=1 broadcasts across output).
+// Arbitrary positive strides are supported; output views must not self-overlap.
 
 // C = A + B. C must not overlap A or B.
 void addMat3(Mat3 *C, const Mat3 *A, const Mat3 *B);

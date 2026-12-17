@@ -1,12 +1,15 @@
-#ifndef _UTILS_H
-#define _UTILS_H
+#ifndef MAT2_UTILS_H
+#define MAT2_UTILS_H
 
 #include <stdint.h>
 
 // =================================== Mat2 ===================================
 
-// View contract: row_stride == 1 (transposed view) or col_stride == 1
-// (row-major view). All views built by this library satisfy it.
+// 2-D matrix view (no memory ownership).
+// Element (i, j) is at data[i * row_stride + j * col_stride].
+// Arbitrary positive strides are supported (including slices of permuted Mat3
+// views); unit col_stride (row-major) and unit row_stride (transposed) take
+// vectorized fast paths. Output views must not have overlapping elements.
 typedef struct {
   uint32_t rows, cols;
   uint32_t row_stride; // row stride in elements
@@ -26,7 +29,7 @@ Mat2 transposeMat2(const Mat2 *m);
 // Element (b, i, j) is at:
 //   data[b * batch_stride + i * row_stride + j * col_stride].
 // Supports contiguous, padded, sliced, transposed, and arbitrarily permuted
-// views (no memory ownership).
+// views (no memory ownership). Output views must not have overlapping elements.
 typedef struct {
   uint32_t batch, rows, cols;
   uint32_t batch_stride; // batch stride in elements
@@ -57,4 +60,4 @@ Mat3 permuteMat3(const Mat3 *m, uint32_t d0, uint32_t d1, uint32_t d2);
 void mat2SetNumThreads(uint32_t num_threads);
 uint32_t mat2GetNumThreads(void);
 
-#endif // !_UTILS_H
+#endif // MAT2_UTILS_H

@@ -355,15 +355,89 @@ int main(void) {
 
   test_elementwise(&rng);
 
+  // Arbitrary double-non-1 strides (e.g. sliced from a permuted Mat3).
+  {
+    const uint32_t M = 19, N = 23, K = 17;
+    const uint32_t rs = 3, cs = M * rs + 2;
+    const float SENTINEL = 12345.625f;
+    size_t cap_a = (size_t)M * rs + (size_t)K * (M * rs + 2) + 8;
+    size_t cap_b = (size_t)K * 2 + (size_t)N * (K * 2 + 3) + 8;
+    size_t cap_c = (size_t)M * rs + (size_t)N * cs + 8;
+    float *ab = (float *)calloc(cap_a, sizeof(float));
+    float *bb = (float *)calloc(cap_b, sizeof(float));
+    float *cb = (float *)malloc(cap_c * sizeof(float));
+    float *db = (float *)calloc(cap_c, sizeof(float));
+    float *ref = (float *)calloc((size_t)M * N, sizeof(float));
+    unsigned char *in_view = (unsigned char *)calloc(cap_c, 1);
+    for (size_t idx = 0; idx < cap_c; ++idx)
+      cb[idx] = SENTINEL;
+    for (uint32_t i = 0; i < M; ++i)
+      for (uint32_t j = 0; j < N; ++j)
+        in_view[(size_t)i * rs + (size_t)j * cs] = 1;
+
+    Mat2 A = {M, K, rs, M * rs + 2, ab};
+    Mat2 B = {K, N, 2, K * 2 + 3, bb};
+    Mat2 C = {M, N, rs, cs, cb};
+    Mat2 D = {M, N, rs, cs, db};
+    fill_rand(&A, &rng);
+    fill_rand(&B, &rng);
+    fill_rand(&D, &rng);
+    for (uint32_t i = 0; i < M; ++i) {
+      for (uint32_t j = 0; j < N; ++j) {
+        double acc = 0.0;
+        for (uint32_t k = 0; k < K; ++k)
+          acc += (double)get_elem(&A, i, k) * (double)get_elem(&B, k, j);
+        ref[(size_t)i * N + j] = (float)(1.25 * acc - 0.5 * get_elem(&D, i, j));
+      }
+    }
+    gemmMat2(&C, &A, &B, 1.25f, &D, -0.5f);
+    for (uint32_t i = 0; i < M; ++i)
+      for (uint32_t j = 0; j < N; ++j)
+        if (fabsf(get_elem(&C, i, j) - ref[(size_t)i * N + j]) > 1e-4f)
+          check_fail("arbitrary_stride_gemm2", get_elem(&C, i, j),
+                     ref[(size_t)i * N + j], i, j);
+    for (size_t idx = 0; idx < cap_c; ++idx)
+      if (!in_view[idx] && cb[idx] != SENTINEL)
+        check_fail("arbitrary_stride_gemm2_sentinel", cb[idx], SENTINEL,
+                   (uint32_t)idx, 0);
+
+    addMat2(&C, &D, &D);
+    addMat2InPlace(&C, &D);
+    axpyMat2(&C, -0.5f, &D);
+    for (uint32_t i = 0; i < M; ++i)
+      for (uint32_t j = 0; j < N; ++j)
+        if (fabsf(get_elem(&C, i, j) - 2.5f * get_elem(&D, i, j)) > 1e-5f)
+          check_fail("arbitrary_stride_ew2", get_elem(&C, i, j),
+                     2.5f * get_elem(&D, i, j), i, j);
+    for (size_t idx = 0; idx < cap_c; ++idx)
+      if (!in_view[idx] && cb[idx] != SENTINEL)
+        check_fail("arbitrary_stride_ew2_sentinel", cb[idx], SENTINEL,
+                   (uint32_t)idx, 0);
+
+    free(in_view);
+    free(ab);
+    free(bb);
+    free(cb);
+    free(db);
+    free(ref);
+  }
+
   test_thread_t tids[6];
+  int created[6] = {0};
   ConcurrentArg args[6];
   for (int i = 0; i < 6; ++i) {
     args[i].tid = i;
     args[i].errors = 0;
-    test_thread_create(&tids[i], concurrent_worker, &args[i]);
+    if (test_thread_create(&tids[i], concurrent_worker, &args[i]) == 0) {
+      created[i] = 1;
+    } else {
+      fprintf(stderr, "FAIL [concurrent_worker]: thread %d create failed\n", i);
+      ++g_failures;
+    }
   }
   for (int i = 0; i < 6; ++i) {
-    test_thread_join(tids[i]);
+    if (created[i])
+      test_thread_join(tids[i]);
     g_failures += args[i].errors;
   }
 

@@ -3,29 +3,7 @@
 #include "runtime/parallel.h"
 #include <stddef.h>
 
-// Elementwise ops are memory-bandwidth bound. With the spin-assisted shared
-// thread pool (sub-microsecond wakeup), threading becomes profitable starting
-// around 512K elements (~6 MB total traffic).
-#ifndef MAT2_ELEMENTWISE_THREAD_MIN_WORK
-#define MAT2_ELEMENTWISE_THREAD_MIN_WORK (1u << 19)
-#endif
-
 // =============================== C = A + B ==================================
-
-static void addRowsStrided(float *c, const float *a, const float *b, uint32_t N,
-                           uint32_t m0, uint32_t m1, uint32_t c_row_stride,
-                           uint32_t c_col_stride, uint32_t a_row_stride,
-                           uint32_t a_col_stride, uint32_t b_row_stride,
-                           uint32_t b_col_stride) {
-  for (uint32_t i = m0; i < m1; ++i) {
-    float *c_row = c + (size_t)i * c_row_stride;
-    const float *a_row = a + (size_t)i * a_row_stride;
-    const float *b_row = b + (size_t)i * b_row_stride;
-    for (uint32_t j = 0; j < N; ++j)
-      c_row[(size_t)j * c_col_stride] =
-          a_row[(size_t)j * a_col_stride] + b_row[(size_t)j * b_col_stride];
-  }
-}
 
 typedef struct {
   Mat2 *C;
@@ -42,9 +20,10 @@ static void addRows(void *context, uint32_t m0, uint32_t m1) {
                         m1, ctx->C->row_stride, ctx->A->row_stride,
                         ctx->B->row_stride);
   } else {
-    addRowsStrided(ctx->C->data, ctx->A->data, ctx->B->data, ctx->N, m0, m1,
-                   ctx->C->row_stride, ctx->C->col_stride, ctx->A->row_stride,
-                   ctx->A->col_stride, ctx->B->row_stride, ctx->B->col_stride);
+    mat2EwAddStrided(ctx->C->data, ctx->A->data, ctx->B->data, ctx->N, m0, m1,
+                     ctx->C->row_stride, ctx->C->col_stride, ctx->A->row_stride,
+                     ctx->A->col_stride, ctx->B->row_stride,
+                     ctx->B->col_stride);
   }
 }
 
@@ -58,19 +37,6 @@ void addMat2(Mat2 *C, const Mat2 *A, const Mat2 *B) {
 
 // ================================ A += B ====================================
 
-static void addInPlaceRowsStrided(float *a, const float *b, uint32_t N,
-                                  uint32_t m0, uint32_t m1,
-                                  uint32_t a_row_stride, uint32_t a_col_stride,
-                                  uint32_t b_row_stride,
-                                  uint32_t b_col_stride) {
-  for (uint32_t i = m0; i < m1; ++i) {
-    float *a_row = a + (size_t)i * a_row_stride;
-    const float *b_row = b + (size_t)i * b_row_stride;
-    for (uint32_t j = 0; j < N; ++j)
-      a_row[(size_t)j * a_col_stride] += b_row[(size_t)j * b_col_stride];
-  }
-}
-
 typedef struct {
   Mat2 *A;
   const Mat2 *B;
@@ -83,9 +49,9 @@ static void addInPlaceRows(void *context, uint32_t m0, uint32_t m1) {
     mat2EwAddInPlaceContiguous(ctx->A->data, ctx->B->data, ctx->N, m0, m1,
                                ctx->A->row_stride, ctx->B->row_stride);
   } else {
-    addInPlaceRowsStrided(ctx->A->data, ctx->B->data, ctx->N, m0, m1,
-                          ctx->A->row_stride, ctx->A->col_stride,
-                          ctx->B->row_stride, ctx->B->col_stride);
+    mat2EwAddInPlaceStrided(ctx->A->data, ctx->B->data, ctx->N, m0, m1,
+                            ctx->A->row_stride, ctx->A->col_stride,
+                            ctx->B->row_stride, ctx->B->col_stride);
   }
 }
 
@@ -100,19 +66,6 @@ void addMat2InPlace(Mat2 *A, const Mat2 *B) {
 
 // ============================= Y += alpha * X ===============================
 
-static void axpyRowsStrided(float *y, const float *x, float alpha, uint32_t N,
-                            uint32_t m0, uint32_t m1, uint32_t y_row_stride,
-                            uint32_t y_col_stride, uint32_t x_row_stride,
-                            uint32_t x_col_stride) {
-  for (uint32_t i = m0; i < m1; ++i) {
-    float *y_row = y + (size_t)i * y_row_stride;
-    const float *x_row = x + (size_t)i * x_row_stride;
-    for (uint32_t j = 0; j < N; ++j)
-      y_row[(size_t)j * y_col_stride] +=
-          alpha * x_row[(size_t)j * x_col_stride];
-  }
-}
-
 typedef struct {
   Mat2 *Y;
   const Mat2 *X;
@@ -126,9 +79,9 @@ static void axpyRows(void *context, uint32_t m0, uint32_t m1) {
     mat2EwAxpyContiguous(ctx->Y->data, ctx->X->data, ctx->alpha, ctx->N, m0, m1,
                          ctx->Y->row_stride, ctx->X->row_stride);
   } else {
-    axpyRowsStrided(ctx->Y->data, ctx->X->data, ctx->alpha, ctx->N, m0, m1,
-                    ctx->Y->row_stride, ctx->Y->col_stride, ctx->X->row_stride,
-                    ctx->X->col_stride);
+    mat2EwAxpyStrided(ctx->Y->data, ctx->X->data, ctx->alpha, ctx->N, m0, m1,
+                      ctx->Y->row_stride, ctx->Y->col_stride,
+                      ctx->X->row_stride, ctx->X->col_stride);
   }
 }
 

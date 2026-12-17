@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
 
 #define RUN(name, expr)                                                        \
   do {                                                                         \
+    expr; /* warmup */                                                         \
     double best = 1e30;                                                        \
     for (int r = 0; r < iters; ++r) {                                          \
       double t0 = now_ms();                                                    \

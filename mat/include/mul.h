@@ -1,5 +1,5 @@
-#ifndef _MUL_H
-#define _MUL_H
+#ifndef MAT2_MUL_H
+#define MAT2_MUL_H
 
 #include "utils.h"
 
@@ -7,8 +7,8 @@
 
 // Matrix API contract
 // -------------------
-// Every Mat2 view must satisfy row_stride == 1 (transposed view) or
-// col_stride == 1 (row-major view); every view built by this library does.
+// Arbitrary positive strides are supported (unit col_stride / row_stride take
+// fast paths); output view C must not have overlapping elements.
 // Shapes: A is M x K, B is K x N, C is M x N.
 //
 // mulMat2: C = A * B
@@ -49,4 +49,4 @@ void mulMat3(Mat3 *C, const Mat3 *A, const Mat3 *B);
 void gemmMat3(Mat3 *C, const Mat3 *A, const Mat3 *B, float alpha, const Mat3 *D,
               float beta);
 
-#endif // !_MUL_H
+#endif // MAT2_MUL_H

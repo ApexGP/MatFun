@@ -20,7 +20,7 @@
 ### API / 数据布局
 - [x] `mulMat2`/`printMat2` 改为指针传参（输出 `Mat2 *`，输入 `const Mat2 *`）
 - [x] `Mat2` 双 stride（`row_stride`/`col_stride`）：支持 padding、子矩阵与零拷贝 `transposeMat2`
-- [x] 视图契约：`row_stride == 1` 或 `col_stride == 1`（库内视图均满足）
+- [x] 视图契约：任意正步长均支持（含 `permuteMat3` 切片），输出视图不得存在元素重叠，单位步长走 SIMD 快路径
 
 ### 性能
 - [x] `-O2` + i-k-j + `restrict` 行指针（512² 约 5.3x）
@@ -46,6 +46,7 @@
   - `mat/src/mat3/mul.c` 三模式自适应并行：广播权重 `B` 单次打包 + `(batch, row_strip)` 全核并行（`[32,64,1024]×W[1]` 达 **631 GFLOP/s**）、中小切片多批次零内部屏障 Batch 并行（Attention `[64,128,128]×64` 达 **506 GFLOP/s**，`MAT3_BATCH_NC=384`）、大切片（`>= MAT3_INTRA_SLICE_MIN_WORK = 2^27` / ~512³）或少批次切换 Slice 内全核并行（消除 `32×1024³` 下 L2 击穿与 E-core 粗粒度拖尾，耗时从 152–361 ms 剧烈抖动优化至稳定 **114–146 ms / 602 GFLOP/s**）。
   - `mat/src/mat3/elementwise.c` 扁平 `B*M` 行并行（`[64,512,512]` `addMat3InPlace` 达 **133 GB/s**）。
   - 新增 `tests/test_mat3.c`（全 6 种轴置换、三模式 GEMM、广播、非连续 permute GEMM、padding 哨兵、NaN 防护、并发重入，通过 `-O3`/`-Wpedantic`/ASan+UBSan/TSan/`x86_64` 交叉编译）与规范分目录 `benchmark/{mat2,mat3}/bench_{mul,elementwise}.c`。
+- [x] 代码质量审查修复：统一 `mat2/` 与 `mat3/` 调优常量、`packB` 面板打包/分配回退与 strided 逐行辅助函数；抽离 `mat2Clear`/`mat2Scale` 消除 `mat3/mul.c` 借道 `gemmMat2(alpha=0)`；修复 NEON `Full` 微核 `c`/`d` `restrict` UB 及冷路径 `MAT2_NOINLINE` 拆分（移除驱动层 `#if MAT2_HAVE_NEON`，实测无回退：`mat2/bench_mul 1024` 达 **731.9 GFLOP/s**、`mat2/bench_elementwise 4096` `axpy` 达 **132.3 GB/s**、`mat3/bench_mul` Linear 达 **739.8 GFLOP/s**、`mat3/bench_elementwise` 达 **141.1 GB/s**）；修复 OOM 回退 `kc_block`/`nc_block` 夹紧与零除防护；所有 `uint32_t` 上取整/步进与线程池切片改为无溢出计算；`mat2GetNumThreads` 返回实际已创建线程数；统一头文件保护宏（`MAT2_UTILS_H`/`MAT2_MUL_H`）、对齐 stride 契约文档、补齐任意步长哨兵测试、线程创建返回值校验与 `benchmark/mat2` warmup。
 
 ### RNG
 - [x] 状态封装为 `Rng` 结构体（`rng_seed`/`rng_u`/`rng_f` 按引用传参），删除废弃 xorshift

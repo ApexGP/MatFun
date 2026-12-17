@@ -71,9 +71,7 @@ static void pool_execute_chunks(Mat2Pool *pool) {
     if (c >= num_chunks)
       break;
     uint32_t m0 = c * chunk_size;
-    uint32_t m1 = m0 + chunk_size;
-    if (m1 > M)
-      m1 = M;
+    uint32_t m1 = (M - m0 < chunk_size) ? M : (m0 + chunk_size);
     fn(context, m0, m1);
   }
 }
@@ -229,13 +227,19 @@ static void pool_run_chunked(Mat2Pool *pool, Mat2RowFn fn, void *context,
     min_chunk = 1;
 
   uint32_t total_threads = pool->worker_count + 1;
-  uint32_t target_chunks = total_threads * 4u;
-  uint32_t chunk_size = (M + target_chunks - 1u) / target_chunks;
-  chunk_size = ((chunk_size + min_chunk - 1u) / min_chunk) * min_chunk;
-  if (chunk_size == 0)
-    chunk_size = min_chunk;
+  uint64_t target_chunks = (uint64_t)total_threads * 4u;
+  uint64_t chunk64 = ((uint64_t)M + target_chunks - 1u) / target_chunks;
+  chunk64 = ((chunk64 + (uint64_t)min_chunk - 1u) / (uint64_t)min_chunk) *
+            (uint64_t)min_chunk;
+  if (chunk64 == 0)
+    chunk64 = min_chunk;
+  if (chunk64 >= (uint64_t)M) {
+    fn(context, 0, M);
+    return;
+  }
 
-  uint32_t num_chunks = (M + chunk_size - 1u) / chunk_size;
+  uint32_t chunk_size = (uint32_t)chunk64;
+  uint32_t num_chunks = (uint32_t)(((uint64_t)M + chunk64 - 1u) / chunk64);
   if (num_chunks <= 1) {
     fn(context, 0, M);
     return;
@@ -288,7 +292,11 @@ void mat2SetNumThreads(uint32_t num_threads) {
 
 uint32_t mat2GetNumThreads(void) {
   mat2_mutex_lock(&g_global_lock);
-  uint32_t n = resolve_target_threads();
+  uint32_t n;
+  if (mat2_load_acq(&g_pool_initialized) != 0)
+    n = g_pool ? (g_pool->worker_count + 1u) : 1u;
+  else
+    n = resolve_target_threads();
   mat2_mutex_unlock(&g_global_lock);
   return n;
 }
