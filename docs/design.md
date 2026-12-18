@@ -8,20 +8,20 @@ owned by the caller; the library only provides views and operations.
 
 ## Modules
 
-```
-mat/include/utils.h             Mat2/Mat3 views, slice/transpose/permute, thread config
-mat/include/mul.h               mulMat2/gemmMat2, mulMat3/gemmMat3
-mat/include/elementwise.h       add/addInPlace/axpy for Mat2 and Mat3
-mat/src/internal.h              architecture detection, runtime AVX2 probe, aligned alloc, safe ceil-div
-mat/src/runtime/platform.h      POSIX / Windows thread, lock, condvar, atomic helpers
-mat/src/runtime/parallel.{h,c}  shared thread pool with dynamic atomic chunking
-mat/src/kernels/gemm_kernel.h   shared GEMM config, packB helpers & microkernel dispatch
-mat/src/kernels/gemm_{neon,avx2,scalar}.c  ISA-specific microkernels, packing & shared packB
-mat/src/kernels/ew_kernel.h     shared 1D elementwise config, contiguous SIMD & strided helpers
-mat/src/kernels/ew_{neon,avx2,scalar}.c    ISA-specific 1D elementwise kernels
-mat/src/mat2/mul_internal.h     internal Mat2 clear/scale helpers reused by Mat3/MatN
-mat/src/mat2/{utils,mul,elementwise}.c     Mat2 drivers
-mat/src/mat3/{utils,mul,elementwise}.c     Mat3 batched drivers (reuses runtime/ & kernels/)
+``` bash
+mat/include/utils.h                        # Mat2/Mat3 views, slice/transpose/permute, thread config
+mat/include/mul.h                          # mulMat2/gemmMat2, mulMat3/gemmMat3
+mat/include/elementwise.h                  # add/addInPlace/axpy for Mat2 and Mat3
+mat/src/internal.h                         # architecture detection, runtime AVX2 probe, aligned alloc, safe ceil-div
+mat/src/runtime/platform.h                 # POSIX / Windows thread, lock, condvar, atomic helpers
+mat/src/runtime/parallel.{h,c}             # shared thread pool with dynamic atomic chunking
+mat/src/kernels/gemm_kernel.h              # shared GEMM config, packB helpers & microkernel dispatch
+mat/src/kernels/gemm_{neon,avx2,scalar}.c  # ISA-specific microkernels, packing & shared packB
+mat/src/kernels/ew_kernel.h                # shared 1D elementwise config, contiguous SIMD & strided helpers
+mat/src/kernels/ew_{neon,avx2,scalar}.c    # ISA-specific 1D elementwise kernels
+mat/src/mat2/mul_internal.h                # internal Mat2 clear/scale helpers reused by Mat3/MatN
+mat/src/mat2/{utils,mul,elementwise}.c     # Mat2 drivers
+mat/src/mat3/{utils,mul,elementwise}.c     # Mat3 batched drivers (reuses runtime/ & kernels/)
 ```
 
 `mat/src/` headers are private to the library; public headers in `mat/include/`

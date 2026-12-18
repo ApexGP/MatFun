@@ -3,6 +3,16 @@
 A small, self-contained 2-D and 3-D (batched) matrix library in C with
 hand-written SIMD microkernels for ARM64 (NEON) and x86-64 (AVX2+FMA).
 
+This project was inspired by the video below.
+
+<div align="center">
+
+[![Bilibili](https://img.shields.io/badge/Bilibili-video-FB7299?logo=bilibili&logoColor=white)](https://www.bilibili.com/video/BV1iPnM6NEN1)
+
+[<img src="assets/bv.png" alt="Bilibili video cover" width="480">](https://www.bilibili.com/video/BV1iPnM6NEN1)
+
+</div>
+
 ## Features
 
 - **Views, not ownership.** `Mat2` (2-D) and `Mat3` (3-D batched) are explicit-
@@ -58,18 +68,18 @@ examples and design notes.
 
 ## Layout
 
-```
-mat/include/          public headers: utils.h, mul.h, elementwise.h
-mat/src/runtime/      cross-platform OS primitives & shared thread pool
-mat/src/kernels/      reusable GEMM & 1D elementwise SIMD kernels (NEON/AVX2/scalar)
-mat/src/mat2/         Mat2 view helpers, GEMM driver, elementwise driver
-mat/src/mat3/         Mat3 view helpers, batched GEMM driver, elementwise driver
-vendor/rng/           SplitMix64 RNG (not part of libmat)
-tests/                correctness and concurrency test suite (`make test`)
-benchmark/mat2/       Mat2 benchmarks (`make bench`)
-benchmark/mat3/       Mat3 benchmarks (`make bench`)
-docs/                 usage examples and design notes
-main.c                small benchmark / smoke test
+``` bash
+mat/include/          # public headers: utils.h, mul.h, elementwise.h
+mat/src/runtime/      # cross-platform OS primitives & shared thread pool
+mat/src/kernels/      # reusable GEMM & 1D elementwise SIMD kernels (NEON/AVX2/scalar)
+mat/src/mat2/         # Mat2 view helpers, GEMM driver, elementwise driver
+mat/src/mat3/         # Mat3 view helpers, batched GEMM driver, elementwise driver
+vendor/rng/           # SplitMix64 RNG (not part of libmat)
+tests/                # correctness and concurrency test suite (`make test`)
+benchmark/mat2/       # Mat2 benchmarks (`make bench`)
+benchmark/mat3/       # Mat3 benchmarks (`make bench`)
+docs/                 # usage examples and design notes
+main.c                # small benchmark / smoke test
 ```
 
 ## Documentation
