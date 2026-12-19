@@ -3,6 +3,10 @@
 
 #include "utils.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // =================================== Mat2 ===================================
 
 // Matrix API contract
@@ -51,5 +55,9 @@ void gemmMat2(Mat2 *C, const Mat2 *A, const Mat2 *B, float alpha, const Mat2 *D,
 void mulMat3(Mat3 *C, const Mat3 *A, const Mat3 *B);
 void gemmMat3(Mat3 *C, const Mat3 *A, const Mat3 *B, float alpha, const Mat3 *D,
               float beta);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif // MAT2_MUL_H

@@ -54,8 +54,7 @@ int main(void) {
         "oom fits in stack_buf");
   mat2GemmReleasePackB(&s_oom);
 
-  // 5. Tiny stack_cap OOM fallback clamps kc_block <= max_kc_cap and respects
-  // max_nc_cap.
+  // 5. Tiny stack_cap OOM fallback clamps kc_block to fit within stack_cap.
   Mat2PackBScratch s_tiny = mat2GemmAcquirePackB(
       UINT32_MAX, UINT32_MAX, 16u, UINT32_MAX, UINT32_MAX, stack_buf, 128u);
   CHECK(s_tiny.data == stack_buf && s_tiny.heap == NULL, "tiny oom stack");

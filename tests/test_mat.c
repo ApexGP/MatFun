@@ -467,11 +467,12 @@ int main(void) {
   // MAT2_NUM_THREADS env var + repeated thread-pool teardown/rebuild.
   {
     const char *prev_env = getenv("MAT2_NUM_THREADS");
-    char saved_env[64];
-    int had_env = 0;
+    char *saved_env = NULL;
     if (prev_env) {
-      snprintf(saved_env, sizeof(saved_env), "%s", prev_env);
-      had_env = 1;
+      size_t len = strlen(prev_env) + 1;
+      saved_env = (char *)malloc(len);
+      if (saved_env)
+        memcpy(saved_env, prev_env, len);
     }
 
     test_set_env("MAT2_NUM_THREADS", "3");
@@ -506,7 +507,8 @@ int main(void) {
       }
     }
 
-    test_set_env("MAT2_NUM_THREADS", had_env ? saved_env : NULL);
+    test_set_env("MAT2_NUM_THREADS", saved_env);
+    free(saved_env);
     mat2SetNumThreads(0);
   }
 

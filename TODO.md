@@ -55,6 +55,7 @@
   - `mat2/`、`mat3/` 入口补齐 `<assert.h>` 维度与广播断言（`permuteMat3` 同步加越界防错返回），`mul.h` 明确禁止 `C`/`D` 部分重叠与广播 `D` 别名。
   - `internal.h` 在 C11（macOS >= 10.15 / Linux）改用标准 `aligned_alloc` 解除 `-std=c11` 对 `_POSIX_C_SOURCE` 的依赖；新增跨平台计时头 `vendor/timer/timer.h` 替换 `main.c` 与 4 个 benchmark 的 `clock_gettime`；`Makefile` 升级 `-std=c11 -Wpedantic`（Linux 自动附 `-D_POSIX_C_SOURCE=200809L`）、默认按 CPU 核数自动并行编译（`JOBS` / `-j` 可覆盖，`clean` 同行自动禁用防竞态）并新增并行对象化 `make sanitize` / `make tsan`；`docs/usage.md` 补充 Windows（MSVC / clang-cl / MinGW）构建指南。
   - `tests/test_mat.c` 补齐多线程任意步长 GEMM/EW + 哨兵校验、`MAT2_NUM_THREADS` 环境变量与线程池多次重建测试；新增 `tests/test_internal.c` 覆盖 `mat2GemmAcquirePackB` OOM 栈回退与边界。
+- [x] C++ 互操作支持：`mat/include/{utils,mul,elementwise}.h` 与 `vendor/rng/rng.h` 补齐 `#ifdef __cplusplus extern "C"` 包裹，并通过 `c++ -std=c++17 -Wpedantic` 链接 `lib/libmat.a` 实测。
 
 ### RNG
 - [x] 状态封装为 `Rng` 结构体（`rng_seed`/`rng_u`/`rng_f` 按引用传参），删除废弃 xorshift

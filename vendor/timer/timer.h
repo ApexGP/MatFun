@@ -6,10 +6,9 @@
 #include <windows.h>
 
 static inline double timer_now_ms(void) {
-  static LARGE_INTEGER freq = {{0}};
-  if (freq.QuadPart == 0)
-    QueryPerformanceFrequency(&freq);
-  LARGE_INTEGER now;
+  LARGE_INTEGER freq, now;
+  if (!QueryPerformanceFrequency(&freq) || freq.QuadPart == 0)
+    return 0.0;
   QueryPerformanceCounter(&now);
   return (double)now.QuadPart * 1e3 / (double)freq.QuadPart;
 }

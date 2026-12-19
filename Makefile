@@ -17,6 +17,9 @@ endif
 
 CFLAGS = -std=c11 -O3 -Wall -Wextra -Wpedantic -pthread \
          -Imat/include -Imat/src -Ivendor/rng -Ivendor/timer
+# Linux glibc hides POSIX APIs (clock_gettime, setenv) under strict -std=c11;
+# do NOT define _POSIX_C_SOURCE on macOS, where it hides Darwin extensions
+# (_SC_NPROCESSORS_ONLN, pthread_set_qos_class_self_np).
 ifeq ($(shell uname -s),Linux)
 CFLAGS += -D_POSIX_C_SOURCE=200809L
 endif

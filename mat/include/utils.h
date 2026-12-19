@@ -3,6 +3,10 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // =================================== Mat2 ===================================
 
 // 2-D matrix view (no memory ownership).
@@ -60,5 +64,9 @@ Mat3 permuteMat3(const Mat3 *m, uint32_t d0, uint32_t d1, uint32_t d2);
 // be called concurrently with matrix operations.
 void mat2SetNumThreads(uint32_t num_threads);
 uint32_t mat2GetNumThreads(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif // MAT2_UTILS_H

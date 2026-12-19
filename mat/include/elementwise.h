@@ -3,6 +3,10 @@
 
 #include "utils.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // =================================== Mat2 ===================================
 
 // 2-D elementwise operations. Operands must have identical shapes.
@@ -32,5 +36,9 @@ void addMat3InPlace(Mat3 *A, const Mat3 *B);
 
 // Y += alpha * X. Y must not overlap X.
 void axpyMat3(Mat3 *Y, float alpha, const Mat3 *X);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif // MAT2_ELEMENTWISE_H
