@@ -1,4 +1,5 @@
 #include "utils.h"
+#include <assert.h>
 #include <stddef.h>
 #include <stdio.h>
 
@@ -11,6 +12,7 @@ void printMat3(const Mat3 *m) {
 }
 
 Mat2 sliceMat3(const Mat3 *m, uint32_t b) {
+  assert(m != NULL && b < m->batch);
   Mat2 s = {
       .rows = m->rows,
       .cols = m->cols,
@@ -22,6 +24,7 @@ Mat2 sliceMat3(const Mat3 *m, uint32_t b) {
 }
 
 Mat3 transposeMat3(const Mat3 *m) {
+  assert(m != NULL);
   Mat3 t = {
       .batch = m->batch,
       .rows = m->cols,
@@ -35,6 +38,11 @@ Mat3 transposeMat3(const Mat3 *m) {
 }
 
 Mat3 permuteMat3(const Mat3 *m, uint32_t d0, uint32_t d1, uint32_t d2) {
+  assert(m != NULL);
+  assert(d0 < 3u && d1 < 3u && d2 < 3u);
+  assert(d0 != d1 && d0 != d2 && d1 != d2);
+  if (d0 >= 3u || d1 >= 3u || d2 >= 3u || d0 == d1 || d0 == d2 || d1 == d2)
+    return *m;
   const uint32_t dims[3] = {m->batch, m->rows, m->cols};
   const uint32_t strides[3] = {m->batch_stride, m->row_stride, m->col_stride};
   Mat3 p = {

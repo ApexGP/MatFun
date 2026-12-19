@@ -1,6 +1,7 @@
 #include "elementwise.h"
 #include "kernels/ew_kernel.h"
 #include "runtime/parallel.h"
+#include <assert.h>
 #include <stddef.h>
 
 // =============================== C = A + B ==================================
@@ -28,6 +29,9 @@ static void addRows(void *context, uint32_t m0, uint32_t m1) {
 }
 
 void addMat2(Mat2 *C, const Mat2 *A, const Mat2 *B) {
+  assert(C != NULL && A != NULL && B != NULL);
+  assert(A->rows == C->rows && A->cols == C->cols);
+  assert(B->rows == C->rows && B->cols == C->cols);
   if (C->rows == 0 || C->cols == 0)
     return;
   AddContext ctx = {C, A, B, C->cols};
@@ -56,6 +60,8 @@ static void addInPlaceRows(void *context, uint32_t m0, uint32_t m1) {
 }
 
 void addMat2InPlace(Mat2 *A, const Mat2 *B) {
+  assert(A != NULL && B != NULL);
+  assert(A->rows == B->rows && A->cols == B->cols);
   if (A->rows == 0 || A->cols == 0)
     return;
   AddInPlaceContext ctx = {A, B, A->cols};
@@ -86,6 +92,8 @@ static void axpyRows(void *context, uint32_t m0, uint32_t m1) {
 }
 
 void axpyMat2(Mat2 *Y, float alpha, const Mat2 *X) {
+  assert(Y != NULL && X != NULL);
+  assert(Y->rows == X->rows && Y->cols == X->cols);
   if (Y->rows == 0 || Y->cols == 0)
     return;
   AxpyContext ctx = {Y, X, alpha, Y->cols};

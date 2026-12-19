@@ -57,6 +57,28 @@ static inline void *mat2_aligned_alloc(size_t alignment, size_t size) {
 static inline void mat2_aligned_free(void *ptr) {
   _aligned_free(ptr);
 }
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L &&              \
+    (!defined(__APPLE__) ||                                                    \
+     (defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) &&                \
+      __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 101500))
+// Standard ISO C11 aligned_alloc avoids needing _POSIX_C_SOURCE under -std=c11;
+// C11 requires size to be a multiple of alignment.
+static inline void *mat2_aligned_alloc(size_t alignment, size_t size) {
+  if (alignment == 0)
+    return NULL;
+  if (size == 0)
+    size = alignment;
+  size_t rem = size % alignment;
+  if (rem != 0) {
+    if (size > SIZE_MAX - (alignment - rem))
+      return NULL;
+    size += alignment - rem;
+  }
+  return aligned_alloc(alignment, size);
+}
+static inline void mat2_aligned_free(void *ptr) {
+  free(ptr);
+}
 #else
 static inline void *mat2_aligned_alloc(size_t alignment, size_t size) {
   void *ptr = NULL;

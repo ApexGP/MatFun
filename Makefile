@@ -4,7 +4,22 @@ BIN = bin
 LIBDIR = lib
 LIB = $(LIBDIR)/libmat.a
 
-CFLAGS = -O3 -Wall -Wextra -pthread -Imat/include -Imat/src -Ivendor/rng
+# Parallel build by default (override with `make -jN` or `make JOBS=N`).
+# Skipped when `clean` is in the same invocation to avoid clean/build races.
+ifeq ($(origin JOBS), undefined)
+JOBS := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
+endif
+ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
+ifeq ($(filter clean,$(MAKECMDGOALS)),)
+MAKEFLAGS += -j$(JOBS)
+endif
+endif
+
+CFLAGS = -std=c11 -O3 -Wall -Wextra -Wpedantic -pthread \
+         -Imat/include -Imat/src -Ivendor/rng -Ivendor/timer
+ifeq ($(shell uname -s),Linux)
+CFLAGS += -D_POSIX_C_SOURCE=200809L
+endif
 LDFLAGS =
 LDLIBS = -pthread
 ARFLAGS = rcs
@@ -24,8 +39,22 @@ BENCH_OBJS = $(patsubst %.c,$(OBJ)/%.o,$(BENCH_SRCS))
 BENCH_BINS = $(patsubst %.c,$(BIN)/%,$(BENCH_SRCS))
 TEST_OBJS = $(patsubst tests/%.c,$(OBJ)/tests/%.o,$(TEST_SRCS))
 TEST_BINS = $(patsubst tests/%.c,$(BIN)/%,$(TEST_SRCS))
+
+SAN_CFLAGS = $(filter-out -O3,$(CFLAGS)) -O2 -g -fsanitize=address,undefined
+TSAN_CFLAGS = $(filter-out -O3,$(CFLAGS)) -O2 -g -fsanitize=thread
+
+SAN_LIB_OBJS = $(patsubst %.c,$(OBJ)/san/%.o,$(LIB_SRCS) $(VENDOR_SRCS))
+SAN_TEST_OBJS = $(patsubst %.c,$(OBJ)/san/%.o,$(TEST_SRCS))
+SAN_TEST_BINS = $(patsubst tests/%.c,$(BIN)/san/%,$(TEST_SRCS))
+
+TSAN_LIB_OBJS = $(patsubst %.c,$(OBJ)/tsan/%.o,$(LIB_SRCS) $(VENDOR_SRCS))
+TSAN_TEST_OBJS = $(patsubst %.c,$(OBJ)/tsan/%.o,$(TEST_SRCS))
+TSAN_TEST_BINS = $(patsubst tests/%.c,$(BIN)/tsan/%,$(TEST_SRCS))
+
 DEPS = $(APP_OBJS:.o=.d) $(LIB_OBJS:.o=.d) $(VENDOR_OBJS:.o=.d) \
-       $(BENCH_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
+       $(BENCH_OBJS:.o=.d) $(TEST_OBJS:.o=.d) \
+       $(SAN_LIB_OBJS:.o=.d) $(SAN_TEST_OBJS:.o=.d) \
+       $(TSAN_LIB_OBJS:.o=.d) $(TSAN_TEST_OBJS:.o=.d)
 
 all: $(EXE)
 
@@ -35,6 +64,12 @@ bench: $(BENCH_BINS)
 
 test: $(TEST_BINS)
 	@for t in $(TEST_BINS); do $$t || exit 1; done
+
+sanitize: $(SAN_TEST_BINS)
+	@for t in $(SAN_TEST_BINS); do $$t || exit 1; done
+
+tsan: $(TSAN_TEST_BINS)
+	@for t in $(TSAN_TEST_BINS); do $$t || exit 1; done
 
 $(LIB): $(LIB_OBJS)
 	@mkdir -p $(@D)
@@ -56,6 +91,22 @@ $(OBJ)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $< -c -MMD -o $@
 
+$(BIN)/san/%: $(OBJ)/san/tests/%.o $(SAN_LIB_OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(SAN_CFLAGS) $^ $(LDLIBS) -lm -o $@
+
+$(OBJ)/san/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(SAN_CFLAGS) $< -c -MMD -o $@
+
+$(BIN)/tsan/%: $(OBJ)/tsan/tests/%.o $(TSAN_LIB_OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(TSAN_CFLAGS) $^ $(LDLIBS) -lm -o $@
+
+$(OBJ)/tsan/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(TSAN_CFLAGS) $< -c -MMD -o $@
+
 run: $(EXE)
 	@$(EXE)
 
@@ -72,5 +123,6 @@ cdb:
 
 -include $(DEPS)
 
-.PHONY: all lib bench test run hot clean cdb
-.SECONDARY: $(APP_OBJS) $(LIB_OBJS) $(VENDOR_OBJS) $(BENCH_OBJS) $(TEST_OBJS)
+.PHONY: all lib bench test sanitize tsan run hot clean cdb
+.SECONDARY: $(APP_OBJS) $(LIB_OBJS) $(VENDOR_OBJS) $(BENCH_OBJS) $(TEST_OBJS) \
+            $(SAN_LIB_OBJS) $(SAN_TEST_OBJS) $(TSAN_LIB_OBJS) $(TSAN_TEST_OBJS)

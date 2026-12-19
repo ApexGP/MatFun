@@ -20,8 +20,9 @@
 // gemmMat2: C = alpha * A * B + beta * D
 //   - alpha == 0 returns C = beta * D without reading A or B.
 //   - beta == 0 or D == NULL drops the D term; C is zero-initialized.
-//   - D may be the same view as C (in-place accumulate:
-//     C = alpha * A * B + beta * C).
+//   - D may be the exact same view as C (in-place accumulate:
+//     C = alpha * A * B + beta * C). Partial overlap between C and D is
+//     undefined behavior.
 //   - C and D must not overlap A or B; D must be M x N when used.
 //   - Same last-bit rounding caveat as mulMat2.
 void mulMat2(Mat2 *C, const Mat2 *A, const Mat2 *B);
@@ -43,7 +44,9 @@ void gemmMat2(Mat2 *C, const Mat2 *A, const Mat2 *B, float alpha, const Mat2 *D,
 // gemmMat3: C[b] = alpha * A[b] * B[b] + beta * D[b]
 //   - alpha == 0 returns C = beta * D without reading A or B.
 //   - beta == 0 or D == NULL drops the D term; C is zero-initialized.
-//   - D may be the same view as C (in-place accumulate when D->batch == B).
+//   - D may be the exact same view as C (in-place accumulate when D->batch ==
+//     B). Partial overlap between C and D, or a broadcast D (D->batch == 1,
+//     C->batch > 1) aliasing any slice of C, is undefined behavior.
 //   - C and D must not overlap A or B.
 void mulMat3(Mat3 *C, const Mat3 *A, const Mat3 *B);
 void gemmMat3(Mat3 *C, const Mat3 *A, const Mat3 *B, float alpha, const Mat3 *D,

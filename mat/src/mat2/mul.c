@@ -4,6 +4,7 @@
 #include "kernels/gemm_kernel.h"
 #include "mat2/mul_internal.h"
 #include "runtime/parallel.h"
+#include <assert.h>
 #include <stddef.h>
 #include <stdlib.h>
 
@@ -147,6 +148,11 @@ void mat2Scale(Mat2 *C, const Mat2 *D, float beta) {
 
 static void gemmMat2Impl(Mat2 *C, const Mat2 *A, const Mat2 *B, float alpha,
                          const Mat2 *D, float beta) {
+  assert(C != NULL && A != NULL && B != NULL);
+  assert(A->rows == C->rows && B->cols == C->cols && A->cols == B->rows);
+  assert(D == NULL || beta == 0.0f ||
+         (D->rows == C->rows && D->cols == C->cols));
+
   const uint32_t M = C->rows;
   const uint32_t N = C->cols;
   const uint32_t K = A->cols;

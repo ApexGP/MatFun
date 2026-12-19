@@ -4,13 +4,41 @@
 
 ```sh
 make lib
-cc -O2 -Imat/include app.c -Llib -lmat -pthread -o app
+cc -std=c11 -O3 -Imat/include app.c -Llib -lmat -pthread -o app
 ```
 
 `libmat.a` depends only on libc and pthreads (or Win32 threads on Windows;
 default thread count uses physical cores on Windows 7+ when available, and can
 always be overridden via `mat2SetNumThreads()` or `MAT2_NUM_THREADS`). The RNG
 lives in `vendor/rng` and is linked separately when needed.
+
+Run tests and sanitizers:
+
+```sh
+make test
+make sanitize   # ASan + UBSan
+make tsan       # ThreadSanitizer
+```
+
+### Building on Windows (MSVC / clang-cl / MinGW)
+
+```bat
+:: 1) MSVC x64 default (runtime AVX2/FMA dispatch via CPUID + XGETBV)
+cl /std:c11 /O2 /Imat\include /Imat\src /Ivendor\rng /Ivendor\timer ^
+   mat\src\runtime\*.c mat\src\kernels\*.c mat\src\mat2\*.c mat\src\mat3\*.c ^
+   vendor\rng\rng.c main.c /Fe:main.exe
+
+:: 2) MSVC x64 targeting AVX2+FMA machines directly (static AVX2)
+cl /std:c11 /O2 /arch:AVX2 /Imat\include /Imat\src ...
+
+:: 3) MSVC x64 per-TU /arch:AVX2 with runtime dispatch (avoids C4752 while
+::    keeping SSE2 compatibility for non-AVX2 CPUs): compile only gemm_avx2.c
+::    and ew_avx2.c with /arch:AVX2 /DMAT2_FORCE_RUNTIME_AVX2 and compile all
+::    other files without /arch:AVX2.
+```
+
+`clang-cl` and MinGW-w64 GCC also work directly with the same source files
+(no extra Windows libraries beyond standard CRT and `kernel32.dll`).
 
 ## The `Mat2` view
 

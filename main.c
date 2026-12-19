@@ -1,22 +1,16 @@
 #include "mul.h"
 #include "rng.h"
+#include "timer.h"
 #include "utils.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
 
 #define MAT2_SIZE 1024
 #define MAT3_SIZE 512
 #define MAT3_BATCH 32
 
 #define RUNS 32
-
-static double now_ms(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
-}
 
 // App-level adapter: the mat library stays independent of vendor/rng.
 static void rngMat2(Mat2 *m, Rng *rng) {
@@ -71,9 +65,9 @@ int main(void) {
 
   double best = UINT32_MAX;
   for (int b = 0; b < RUNS; ++b) {
-    double start_ms = now_ms();
+    double start_ms = timer_now_ms();
     mulMat2(&C, &A, &B);
-    double dur_ms = now_ms() - start_ms;
+    double dur_ms = timer_now_ms() - start_ms;
     if (dur_ms < best)
       best = dur_ms;
   }
@@ -124,9 +118,9 @@ int main(void) {
 
   double best3 = UINT32_MAX;
   for (int b = 0; b < RUNS; ++b) {
-    double start_ms = now_ms();
+    double start_ms = timer_now_ms();
     mulMat3(&C3, &A3, &B3);
-    double dur_ms = now_ms() - start_ms;
+    double dur_ms = timer_now_ms() - start_ms;
     if (dur_ms < best3)
       best3 = dur_ms;
   }

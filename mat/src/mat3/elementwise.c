@@ -1,6 +1,7 @@
 #include "elementwise.h"
 #include "kernels/ew_kernel.h"
 #include "runtime/parallel.h"
+#include <assert.h>
 #include <stddef.h>
 
 // =============================== C = A + B ==================================
@@ -50,6 +51,11 @@ static void add3FlatRows(void *context, uint32_t r0, uint32_t r1) {
 }
 
 void addMat3(Mat3 *C, const Mat3 *A, const Mat3 *B) {
+  assert(C != NULL && A != NULL && B != NULL);
+  assert(A->rows == C->rows && A->cols == C->cols);
+  assert(B->rows == C->rows && B->cols == C->cols);
+  assert(A->batch == C->batch || A->batch == 1u);
+  assert(B->batch == C->batch || B->batch == 1u);
   if (C->batch == 0 || C->rows == 0 || C->cols == 0)
     return;
   uint64_t total_rows = (uint64_t)C->batch * C->rows;
@@ -108,6 +114,9 @@ static void add3InPlaceFlatRows(void *context, uint32_t r0, uint32_t r1) {
 }
 
 void addMat3InPlace(Mat3 *A, const Mat3 *B) {
+  assert(A != NULL && B != NULL);
+  assert(A->rows == B->rows && A->cols == B->cols);
+  assert(B->batch == A->batch || B->batch == 1u);
   if (A->batch == 0 || A->rows == 0 || A->cols == 0)
     return;
   uint64_t total_rows = (uint64_t)A->batch * A->rows;
@@ -167,6 +176,9 @@ static void axpy3FlatRows(void *context, uint32_t r0, uint32_t r1) {
 }
 
 void axpyMat3(Mat3 *Y, float alpha, const Mat3 *X) {
+  assert(Y != NULL && X != NULL);
+  assert(Y->rows == X->rows && Y->cols == X->cols);
+  assert(X->batch == Y->batch || X->batch == 1u);
   if (Y->batch == 0 || Y->rows == 0 || Y->cols == 0)
     return;
   uint64_t total_rows = (uint64_t)Y->batch * Y->rows;

@@ -5,15 +5,9 @@
 // Usage: bin/benchmark/mat2/bench_elementwise [n] [iters]
 #include "elementwise.h"
 #include "rng.h"
+#include "timer.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
-
-static double now_ms(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
-}
 
 static void fill(Mat2 *m, Rng *rng) {
   for (uint32_t i = 0; i < m->rows; ++i) {
@@ -47,9 +41,9 @@ int main(int argc, char **argv) {
     expr; /* warmup */                                                         \
     double best = 1e30;                                                        \
     for (int r = 0; r < iters; ++r) {                                          \
-      double t0 = now_ms();                                                    \
+      double t0 = timer_now_ms();                                              \
       expr;                                                                    \
-      double dt = now_ms() - t0;                                               \
+      double dt = timer_now_ms() - t0;                                         \
       if (dt < best)                                                           \
         best = dt;                                                             \
     }                                                                          \

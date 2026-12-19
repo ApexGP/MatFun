@@ -41,6 +41,17 @@ static void test_thread_join(test_thread_t t) {
 }
 #endif
 
+static void test_set_env(const char *name, const char *val) {
+#if defined(_WIN32)
+  _putenv_s(name, val ? val : "");
+#else
+  if (val)
+    setenv(name, val, 1);
+  else
+    unsetenv(name);
+#endif
+}
+
 static int g_failures = 0;
 
 static void check_fail(const char *msg, float got, float exp, uint32_t i,
@@ -355,11 +366,12 @@ int main(void) {
 
   test_elementwise(&rng);
 
-  // Arbitrary double-non-1 strides (e.g. sliced from a permuted Mat3).
+  // Arbitrary double-non-1 strides (both inline and multi-threaded paths).
   {
-    const uint32_t M = 19, N = 23, K = 17;
-    const uint32_t rs = 3, cs = M * rs + 2;
     const float SENTINEL = 12345.625f;
+    // 1) Multi-threaded arbitrary-stride GEMM: 96*112*96 = 1.03M > 512K.
+    const uint32_t M = 96, N = 112, K = 96;
+    const uint32_t rs = 3, cs = M * rs + 5;
     size_t cap_a = (size_t)M * rs + (size_t)K * (M * rs + 2) + 8;
     size_t cap_b = (size_t)K * 2 + (size_t)N * (K * 2 + 3) + 8;
     size_t cap_c = (size_t)M * rs + (size_t)N * cs + 8;
@@ -394,7 +406,7 @@ int main(void) {
     for (uint32_t i = 0; i < M; ++i)
       for (uint32_t j = 0; j < N; ++j)
         if (fabsf(get_elem(&C, i, j) - ref[(size_t)i * N + j]) > 1e-4f)
-          check_fail("arbitrary_stride_gemm2", get_elem(&C, i, j),
+          check_fail("arbitrary_stride_gemm2_mt", get_elem(&C, i, j),
                      ref[(size_t)i * N + j], i, j);
     for (size_t idx = 0; idx < cap_c; ++idx)
       if (!in_view[idx] && cb[idx] != SENTINEL)
@@ -420,6 +432,82 @@ int main(void) {
     free(cb);
     free(db);
     free(ref);
+
+    // 2) Multi-threaded arbitrary-stride EW: 768*768 = 589K > 512K.
+    const uint32_t EM = 768, EN = 768;
+    const uint32_t ers = 2, ecs = EM * ers + 3;
+    size_t ecap = (size_t)EM * ers + (size_t)EN * ecs + 8;
+    float *ec = (float *)malloc(ecap * sizeof(float));
+    float *ed = (float *)calloc(ecap, sizeof(float));
+    unsigned char *ein = (unsigned char *)calloc(ecap, 1);
+    for (size_t idx = 0; idx < ecap; ++idx)
+      ec[idx] = SENTINEL;
+    for (uint32_t i = 0; i < EM; ++i)
+      for (uint32_t j = 0; j < EN; ++j)
+        ein[(size_t)i * ers + (size_t)j * ecs] = 1;
+    Mat2 EC = {EM, EN, ers, ecs, ec};
+    Mat2 ED = {EM, EN, ers, ecs, ed};
+    fill_rand(&ED, &rng);
+    addMat2(&EC, &ED, &ED);
+    axpyMat2(&EC, 0.5f, &ED);
+    for (uint32_t i = 0; i < EM; ++i)
+      for (uint32_t j = 0; j < EN; ++j)
+        if (fabsf(get_elem(&EC, i, j) - 2.5f * get_elem(&ED, i, j)) > 1e-5f)
+          check_fail("arbitrary_stride_ew2_mt", get_elem(&EC, i, j),
+                     2.5f * get_elem(&ED, i, j), i, j);
+    for (size_t idx = 0; idx < ecap; ++idx)
+      if (!ein[idx] && ec[idx] != SENTINEL)
+        check_fail("arbitrary_stride_ew2_mt_sentinel", ec[idx], SENTINEL,
+                   (uint32_t)idx, 0);
+    free(ein);
+    free(ec);
+    free(ed);
+  }
+
+  // MAT2_NUM_THREADS env var + repeated thread-pool teardown/rebuild.
+  {
+    const char *prev_env = getenv("MAT2_NUM_THREADS");
+    char saved_env[64];
+    int had_env = 0;
+    if (prev_env) {
+      snprintf(saved_env, sizeof(saved_env), "%s", prev_env);
+      had_env = 1;
+    }
+
+    test_set_env("MAT2_NUM_THREADS", "3");
+    mat2SetNumThreads(0);
+    if (mat2GetNumThreads() != 3u) {
+      fprintf(stderr, "FAIL [env MAT2_NUM_THREADS=3]: got=%u exp=3\n",
+              mat2GetNumThreads());
+      ++g_failures;
+    }
+    verify_gemm_case("env_threads_3", 128, 128, 128, 0, 0, 0, 0, 0, 1.0f, 0.0f,
+                     &rng);
+    if (mat2GetNumThreads() != 3u) {
+      fprintf(stderr, "FAIL [env MAT2_NUM_THREADS=3 post-init]: got=%u exp=3\n",
+              mat2GetNumThreads());
+      ++g_failures;
+    }
+
+    const uint32_t seq[] = {2u, 4u, 1u, 3u};
+    for (size_t s = 0; s < sizeof(seq) / sizeof(seq[0]); ++s) {
+      mat2SetNumThreads(seq[s]);
+      if (mat2GetNumThreads() != seq[s]) {
+        fprintf(stderr, "FAIL [pool_rebuild pre]: got=%u exp=%u\n",
+                mat2GetNumThreads(), seq[s]);
+        ++g_failures;
+      }
+      verify_gemm_case("pool_rebuild", 104, 112, 96, 0, 1, 0, 0, 1, 1.0f, 0.5f,
+                       &rng);
+      if (mat2GetNumThreads() != seq[s]) {
+        fprintf(stderr, "FAIL [pool_rebuild post]: got=%u exp=%u\n",
+                mat2GetNumThreads(), seq[s]);
+        ++g_failures;
+      }
+    }
+
+    test_set_env("MAT2_NUM_THREADS", had_env ? saved_env : NULL);
+    mat2SetNumThreads(0);
   }
 
   test_thread_t tids[6];

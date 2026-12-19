@@ -4,6 +4,7 @@
 #include "kernels/gemm_kernel.h"
 #include "mat2/mul_internal.h"
 #include "runtime/parallel.h"
+#include <assert.h>
 #include <stddef.h>
 #include <stdlib.h>
 
@@ -388,6 +389,14 @@ static void batch_gemm_range(void *context, uint32_t b0, uint32_t b1) {
 
 void gemmMat3(Mat3 *C, const Mat3 *A, const Mat3 *B, float alpha, const Mat3 *D,
               float beta) {
+  assert(C != NULL && A != NULL && B != NULL);
+  assert(A->rows == C->rows && B->cols == C->cols && A->cols == B->rows);
+  assert(A->batch == C->batch || A->batch == 1u);
+  assert(B->batch == C->batch || B->batch == 1u);
+  assert(D == NULL || beta == 0.0f ||
+         (D->rows == C->rows && D->cols == C->cols &&
+          (D->batch == C->batch || D->batch == 1u)));
+
   const uint32_t batch = C->batch;
   const uint32_t M = C->rows;
   const uint32_t N = C->cols;

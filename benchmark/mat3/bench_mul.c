@@ -5,15 +5,9 @@
 // Usage: bin/benchmark/mat3/bench_mul [iters]
 #include "mul.h"
 #include "rng.h"
+#include "timer.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
-
-static double now_ms(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
-}
 
 static void fill3(Mat3 *m, Rng *rng) {
   for (uint32_t b = 0; b < m->batch; ++b) {
@@ -46,9 +40,9 @@ static void bench_bmm(const char *label, uint32_t B, uint32_t M, uint32_t N,
 
   double best = 1e30;
   for (int r = 0; r < iters; ++r) {
-    double t0 = now_ms();
+    double t0 = timer_now_ms();
     mulMat3(&C, &A, &Bm);
-    double dt = now_ms() - t0;
+    double dt = timer_now_ms() - t0;
     if (dt < best)
       best = dt;
   }

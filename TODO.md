@@ -51,6 +51,10 @@
   - `platform.h`：将 MSVC 原子加载/release 存储由 `_InterlockedOr`/`_InterlockedExchange` 改为非锁 `__iso_volatile_load32`/`__iso_volatile_store32` + 平台屏障（`clang-cl` 放行至 `__atomic_*`，ARM64 relaxed RMW 用 `_InterlockedExchangeAdd_nf`）；新增 `mat2_load_rlx` 优化 `parallel.c` 自旋轮询；Windows `mat2_detect_cores` 改用 `GetLogicalProcessorInformationEx` 统计跨处理器组物理核数；`mat2_worker_qos_hint` 动态加载 `SetThreadInformation` 关闭 Win11 EcoQoS 节流。
   - `internal.h` / `gemm_avx2.c` / `ew_avx2.c`：修复 MSVC `/arch:AVX2` 未定义 `__FMA__` 导致的静态分支失效；为纯 MSVC x64 开启基于 `__cpuid`/`__cpuidex`/`_xgetbv(0)` 的运行时 AVX2+FMA 分派。
   - `parallel.c`：新增 `MAT2_CACHELINE`（ARM64 128 字节 / 其余 64 字节），`Mat2Pool` 按缓存行对齐分配并拆分 `sleeping_workers`/`caller_waiting`/`stop` 独立占行，消除 Apple Silicon 128B 缓存行下的伪共享。
+- [x] 严格 C11、契约防错与测试覆盖完善：
+  - `mat2/`、`mat3/` 入口补齐 `<assert.h>` 维度与广播断言（`permuteMat3` 同步加越界防错返回），`mul.h` 明确禁止 `C`/`D` 部分重叠与广播 `D` 别名。
+  - `internal.h` 在 C11（macOS >= 10.15 / Linux）改用标准 `aligned_alloc` 解除 `-std=c11` 对 `_POSIX_C_SOURCE` 的依赖；新增跨平台计时头 `vendor/timer/timer.h` 替换 `main.c` 与 4 个 benchmark 的 `clock_gettime`；`Makefile` 升级 `-std=c11 -Wpedantic`（Linux 自动附 `-D_POSIX_C_SOURCE=200809L`）、默认按 CPU 核数自动并行编译（`JOBS` / `-j` 可覆盖，`clean` 同行自动禁用防竞态）并新增并行对象化 `make sanitize` / `make tsan`；`docs/usage.md` 补充 Windows（MSVC / clang-cl / MinGW）构建指南。
+  - `tests/test_mat.c` 补齐多线程任意步长 GEMM/EW + 哨兵校验、`MAT2_NUM_THREADS` 环境变量与线程池多次重建测试；新增 `tests/test_internal.c` 覆盖 `mat2GemmAcquirePackB` OOM 栈回退与边界。
 
 ### RNG
 - [x] 状态封装为 `Rng` 结构体（`rng_seed`/`rng_u`/`rng_f` 按引用传参），删除废弃 xorshift
